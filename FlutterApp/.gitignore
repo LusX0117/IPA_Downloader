@@ -1,0 +1,10 @@
+build/
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+pubspec.lock
+assets/engine/macos/*
+assets/engine/windows/*
+!assets/engine/macos/.gitkeep
+!assets/engine/windows/.gitkeep

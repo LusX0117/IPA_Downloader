@@ -1,0 +1,62 @@
+import '../services/formatting.dart';
+import 'store_app.dart';
+import 'version_option.dart';
+
+enum DownloadStatus { queued, downloading, completed, failed, cancelled }
+
+class DownloadTask {
+  static int _counter = 0;
+
+  final String id;
+  final StoreApp app;
+  final VersionOption? version;
+  DownloadStatus status;
+  int bytesWritten;
+  int? totalBytes;
+  double speed;
+  String message;
+  String? outputPath;
+  DateTime createdAt;
+  DateTime? finishedAt;
+
+  DownloadTask({required this.app, this.version})
+      : id = '${DateTime.now().microsecondsSinceEpoch}-${_counter++}',
+        status = DownloadStatus.queued,
+        bytesWritten = 0,
+        speed = 0,
+        message = '',
+        createdAt = DateTime.now();
+
+  double get progress {
+    if (totalBytes == null || totalBytes! <= 0) return 0;
+    return (bytesWritten / totalBytes!).clamp(0, 0.99).toDouble();
+  }
+
+  bool get isActive =>
+      status == DownloadStatus.queued || status == DownloadStatus.downloading;
+
+  String get progressDescription {
+    final written = formatBytes(bytesWritten);
+    if (totalBytes == null || totalBytes! <= 0) return written;
+    return '$written / ${formatBytes(totalBytes!)} · ${(progress * 100).round()}%';
+  }
+
+  String get speedDescription => formatSpeed(speed);
+
+  String get versionLabel => version?.displayVersion ?? app.resolvedVersionLabel;
+
+  String get statusText {
+    switch (status) {
+      case DownloadStatus.queued:
+        return '排队中';
+      case DownloadStatus.downloading:
+        return '下载中';
+      case DownloadStatus.completed:
+        return '已完成';
+      case DownloadStatus.failed:
+        return '失败';
+      case DownloadStatus.cancelled:
+        return '已取消';
+    }
+  }
+}

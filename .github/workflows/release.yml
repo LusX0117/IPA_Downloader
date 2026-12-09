@@ -1,6 +1,6 @@
 name: Release
 
-# 推送版本标签（v* 或数字开头）时自动构建并发布；也可在 Actions 页面手动触发（会创建草稿 Release）。
+# 推送版本标签（v* 或数字开头）时自动构建双平台并发布；也可在 Actions 页面手动触发（会创建草稿 Release）。
 on:
   push:
     tags:
@@ -21,18 +21,16 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build:
-    name: 构建并发布 macOS 应用
-    # macos-15 是 Apple Silicon（arm64）运行器；内置 ipatool 为 arm64。
-    runs-on: macos-15
-    timeout-minutes: 30
-
+  version:
+    name: 解析版本号
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.parse.outputs.version }}
+      tag: ${{ steps.parse.outputs.tag }}
+      draft: ${{ steps.parse.outputs.draft }}
     steps:
-      - name: 检出代码
-        uses: actions/checkout@v4
-
       - name: 解析版本号
-        id: version
+        id: parse
         env:
           EVENT_NAME: ${{ github.event_name }}
           REF_NAME: ${{ github.ref_name }}
@@ -42,9 +40,11 @@ jobs:
           if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
             VERSION="${INPUT_VERSION#v}"
             TAG="v${VERSION}"
+            DRAFT="true"
           else
             TAG="$REF_NAME"
             VERSION="${TAG#v}"
+            DRAFT="false"
           fi
           if [[ -z "$VERSION" ]]; then
             echo "版本号为空" >&2
@@ -52,57 +52,106 @@ jobs:
           fi
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
-          echo "解析到版本号：${VERSION}，Release 标签：${TAG}"
+          echo "draft=${DRAFT}" >> "$GITHUB_OUTPUT"
+          echo "版本：${VERSION}，标签：${TAG}，草稿：${DRAFT}"
 
-      - name: 写入版本号到 Info.plist
+  build_macos:
+    name: 构建 macOS DMG
+    needs: version
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: 构建 DMG
         env:
-          VERSION: ${{ steps.version.outputs.version }}
-          RUN_NUMBER: ${{ github.run_number }}
+          VERSION: ${{ needs.version.outputs.version }}
+          BUILD_NUMBER: ${{ github.run_number }}
         run: |
-          set -euo pipefail
-          PLIST="IPAMacApp/Info.plist"
-          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${VERSION}" "$PLIST"
-          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${RUN_NUMBER}" "$PLIST"
-
-      - name: 构建应用
-        # 默认关闭 SwiftPM 沙箱，避免部分 macOS 环境下 manifest 编译失败；可用仓库变量覆盖。
-        env:
-          SWIFT_BUILD_FLAGS: "${{ vars.SWIFT_BUILD_FLAGS || '--disable-sandbox' }}"
-        run: ./IPAMacApp/build_app.sh
-
-      - name: 打包 DMG
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-        run: ./IPAMacApp/make_dmg.sh "$VERSION"
+          chmod +x FlutterApp/scripts/*.sh
+          ./FlutterApp/scripts/build_macos.sh
 
       - name: 上传构建产物
         uses: actions/upload-artifact@v4
         with:
-          name: IPA-Downloader-${{ steps.version.outputs.version }}
-          path: IPA-Downloader-${{ steps.version.outputs.version }}.dmg
+          name: macos-dmg
+          path: IPA-Downloader-${{ needs.version.outputs.version }}.dmg
           if-no-files-found: error
 
-      - name: 发布到 Releases
+  build_windows:
+    name: 构建 Windows 压缩包
+    needs: version
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: 构建 Windows 版
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: .\FlutterApp\scripts\build_windows.ps1
+
+      - name: 上传构建产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-zip
+          path: IPA-Downloader-Windows-x64.zip
+          if-no-files-found: error
+
+  release:
+    name: 发布到 Releases
+    needs: [version, build_macos, build_windows]
+    runs-on: ubuntu-latest
+    steps:
+      - name: 下载构建产物
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: 创建或更新 Release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.version.outputs.tag }}
-          VERSION: ${{ steps.version.outputs.version }}
-          EVENT_NAME: ${{ github.event_name }}
-          DMG: IPA-Downloader-${{ steps.version.outputs.version }}.dmg
+          TAG: ${{ needs.version.outputs.tag }}
+          VERSION: ${{ needs.version.outputs.version }}
+          DRAFT: ${{ needs.version.outputs.draft }}
         run: |
           set -euo pipefail
+          cd dist
+          DMG="IPA-Downloader-${VERSION}.dmg"
+          ZIP="IPA-Downloader-Windows-x64.zip"
+          files=()
+          [[ -f "$DMG" ]] && files+=("$DMG")
+          [[ -f "$ZIP" ]] && files+=("$ZIP")
+          if [[ ${#files[@]} -eq 0 ]]; then
+            echo "没有可发布的构建产物" >&2
+            exit 1
+          fi
           if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "Release ${TAG} 已存在，更新 DMG 附件"
-            gh release upload "$TAG" "$DMG" --clobber
-          elif [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            echo "Release ${TAG} 已存在，更新附件"
+            gh release upload "$TAG" "${files[@]}" --clobber
+          elif [[ "$DRAFT" == "true" ]]; then
             echo "创建草稿 Release ${TAG}"
-            gh release create "$TAG" "$DMG" \
+            gh release create "$TAG" "${files[@]}" \
               --title "IPA Downloader ${VERSION}" \
-              --notes "自动构建的 macOS 原生版（Apple Silicon）。" \
+              --notes "自动构建的 macOS 与 Windows 桌面版。" \
               --draft
           else
             echo "创建正式 Release ${TAG}"
-            gh release create "$TAG" "$DMG" \
+            gh release create "$TAG" "${files[@]}" \
               --title "IPA Downloader ${VERSION}" \
               --generate-notes
           fi

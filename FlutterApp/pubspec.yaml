@@ -1,0 +1,33 @@
+name: ipa_downloader
+description: IPA Downloader desktop app built with Flutter.
+publish_to: none
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.4.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  provider: ^6.1.2
+  path_provider: ^2.1.4
+  shared_preferences: ^2.3.0
+  flutter_secure_storage: ^10.3.4
+  file_picker: ^10.3.10
+  share_plus: ^10.1.4
+  cross_file: ^0.3.4
+  http: ^1.2.2
+  archive: ^4.0.7
+  plist_parser: ^0.3.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/AppsList.txt
+    - assets/engine/macos/
+    - assets/engine/windows/
