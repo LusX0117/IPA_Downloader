@@ -56,7 +56,7 @@ IPATOOL_PATH=/path/to/ipatool-cpp ./build_app.sh
 
 ## 自动构建与发布
 
-仓库内置 GitHub Actions 工作流 `.github/workflows/release.yml`，在 Apple Silicon runner 上完成构建、签名、打包 DMG 并发布到 Releases。
+仓库内置 GitHub Actions 工作流 `.github/workflows/release.yml`，在 Apple Silicon runner 上完成构建、ad-hoc 签名、打包 DMG、上传构建产物并发布到 Releases。
 
 **发布方式一：推送标签（推荐）**
 
@@ -65,13 +65,13 @@ git tag v1.0.1
 git push origin v1.0.1
 ```
 
-推送后自动触发，生成的 `IPA-Downloader-1.0.1.dmg` 会直接发布为正式 Release。
+标签支持 `v1.0.1` 或 `1.0.1` 两种写法。推送后自动触发，生成的 `IPA-Downloader-1.0.1.dmg` 会直接发布为正式 Release。
 
 **发布方式二：手动触发**
 
 在仓库 Actions 页面选择 Release 工作流，填入版本号后运行。产物会发布为**草稿 Release**，确认后再手动发布。
 
-工作流同时会上传 DMG 作为 Actions 构建产物，可在页面直接下载。
+如果同名 Release 已存在，工作流会覆盖更新其中的 DMG，不会因为重复运行而失败。工作流同时会上传 DMG 作为 Actions 构建产物，可在页面直接下载。
 
 **本地打包 DMG**
 

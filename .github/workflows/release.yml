@@ -1,25 +1,31 @@
 name: Release
 
-# 推送 v* 标签时自动构建并发布；也可在 Actions 页面手动触发（会创建草稿 Release）。
+# 推送版本标签（v* 或数字开头）时自动构建并发布；也可在 Actions 页面手动触发（会创建草稿 Release）。
 on:
   push:
     tags:
       - 'v*'
+      - '[0-9]*'
   workflow_dispatch:
     inputs:
       version:
-        description: '版本号（如 1.0.0）'
+        description: '版本号（如 1.0.0；会自动使用 v 前缀作为 Release 标签）'
         required: true
         default: '1.0.0'
 
 permissions:
   contents: write
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build:
     name: 构建并发布 macOS 应用
-    # 需要 Apple Silicon runner：内置 ipatool 为 arm64。
+    # macos-15 是 Apple Silicon（arm64）运行器；内置 ipatool 为 arm64。
     runs-on: macos-15
+    timeout-minutes: 30
 
     steps:
       - name: 检出代码
@@ -27,29 +33,47 @@ jobs:
 
       - name: 解析版本号
         id: version
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ inputs.version }}
         run: |
-          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
-            VERSION="${{ inputs.version }}"
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            VERSION="${INPUT_VERSION#v}"
+            TAG="v${VERSION}"
           else
-            VERSION="${GITHUB_REF_NAME#v}"
+            TAG="$REF_NAME"
+            VERSION="${TAG#v}"
+          fi
+          if [[ -z "$VERSION" ]]; then
+            echo "版本号为空" >&2
+            exit 1
           fi
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
-          echo "解析到版本号：${VERSION}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "解析到版本号：${VERSION}，Release 标签：${TAG}"
 
       - name: 写入版本号到 Info.plist
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          RUN_NUMBER: ${{ github.run_number }}
         run: |
+          set -euo pipefail
           PLIST="IPAMacApp/Info.plist"
-          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${{ steps.version.outputs.version }}" "$PLIST"
-          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${{ github.run_number }}" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${VERSION}" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${RUN_NUMBER}" "$PLIST"
 
       - name: 构建应用
-        # GitHub runner 上 SwiftPM 沙箱正常可用；保留环境变量便于在受限环境下覆盖。
+        # 默认关闭 SwiftPM 沙箱，避免部分 macOS 环境下 manifest 编译失败；可用仓库变量覆盖。
         env:
-          SWIFT_BUILD_FLAGS: ${{ vars.SWIFT_BUILD_FLAGS }}
+          SWIFT_BUILD_FLAGS: "${{ vars.SWIFT_BUILD_FLAGS || '--disable-sandbox' }}"
         run: ./IPAMacApp/build_app.sh
 
       - name: 打包 DMG
-        run: ./IPAMacApp/make_dmg.sh "${{ steps.version.outputs.version }}"
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: ./IPAMacApp/make_dmg.sh "$VERSION"
 
       - name: 上传构建产物
         uses: actions/upload-artifact@v4
@@ -61,15 +85,24 @@ jobs:
       - name: 发布到 Releases
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+          VERSION: ${{ steps.version.outputs.version }}
+          EVENT_NAME: ${{ github.event_name }}
+          DMG: IPA-Downloader-${{ steps.version.outputs.version }}.dmg
         run: |
-          DMG="IPA-Downloader-${{ steps.version.outputs.version }}.dmg"
-          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
-            gh release create "v${{ steps.version.outputs.version }}" "$DMG" \
-              --title "IPA Downloader ${{ steps.version.outputs.version }}" \
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release ${TAG} 已存在，更新 DMG 附件"
+            gh release upload "$TAG" "$DMG" --clobber
+          elif [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            echo "创建草稿 Release ${TAG}"
+            gh release create "$TAG" "$DMG" \
+              --title "IPA Downloader ${VERSION}" \
               --notes "自动构建的 macOS 原生版（Apple Silicon）。" \
               --draft
           else
-            gh release create "${GITHUB_REF_NAME}" "$DMG" \
-              --title "IPA Downloader ${{ steps.version.outputs.version }}" \
+            echo "创建正式 Release ${TAG}"
+            gh release create "$TAG" "$DMG" \
+              --title "IPA Downloader ${VERSION}" \
               --generate-notes
           fi
