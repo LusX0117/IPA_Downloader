@@ -161,8 +161,11 @@ class _ProgressSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (task == null && busyTitle.isEmpty) return const SizedBox.shrink();
-    if (task == null) {
+    final currentTask = task;
+    if (currentTask == null && busyTitle.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    if (currentTask == null) {
       return Padding(
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
         child: Row(
@@ -186,24 +189,26 @@ class _ProgressSection extends StatelessWidget {
         children: [
           Row(
             children: [
-              Text('正在下载 ${task.app.name}'),
+              Text('正在下载 ${currentTask.app.name}'),
               const Spacer(),
-              if (task.speedDescription.isNotEmpty) Text(task.speedDescription),
+              if (currentTask.speedDescription.isNotEmpty)
+                Text(currentTask.speedDescription),
               const SizedBox(width: 10),
               OutlinedButton(
-                onPressed: () => context.read<AppState>().cancelDownload(task.id),
+                onPressed: () =>
+                    context.read<AppState>().cancelDownload(currentTask.id),
                 child: const Text('取消'),
               ),
             ],
           ),
           const SizedBox(height: 6),
-          LinearProgressIndicator(value: task.progress),
+          LinearProgressIndicator(value: currentTask.progress),
           const SizedBox(height: 4),
           Row(
             children: [
-              Text(task.progressDescription),
+              Text(currentTask.progressDescription),
               const Spacer(),
-              Text(task.message),
+              Text(currentTask.message),
             ],
           ),
         ],

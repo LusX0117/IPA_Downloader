@@ -16,10 +16,12 @@ class IpatoolClient {
 
   const IpatoolClient({
     required this.executable,
-    this._runner = const ProcessRunner(),
-    this._secureStore = const SecureStore(),
-    this._systemProxy = const SystemProxy(),
-  });
+    ProcessRunner? runner,
+    SecureStore? secureStore,
+    SystemProxy? systemProxy,
+  })  : _runner = runner ?? const ProcessRunner(),
+        _secureStore = secureStore ?? const SecureStore(),
+        _systemProxy = systemProxy ?? const SystemProxy();
 
   Future<List<String>> get _keychainArguments async {
     final passphrase = await _secureStore.load();
