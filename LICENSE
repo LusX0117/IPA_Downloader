@@ -1,6 +1,9 @@
 MIT License
 
-Copyright (c) 2025 kda2495
+Copyright (c) 2025 kda2495 (original IPA_Downloader PowerShell script)
+Copyright (c) 2026 IPA Downloader macOS contributors (native SwiftUI app)
+
+This project is a derivative work of https://github.com/kda2495/IPA_Downloader
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -19,3 +22,17 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+---
+
+Third-party components bundled in this repository:
+
+* ipatool-cpp — MIT License, Copyright (c) 2021 Majd Alfhaily
+  https://github.com/Sorvigolova/ipatool
+  Prebuilt binaries under MainApp/ are redistributed unmodified.
+
+* libimobiledevice / libplist — GNU LGPL v2.1
+  https://github.com/libimobiledevice/libimobiledevice
+  Prebuilt binaries under MainApp/ are redistributed unmodified.
+  LGPL requires that recipients can replace these libraries; the binaries are
+  shipped as separate files (not statically linked into the app).

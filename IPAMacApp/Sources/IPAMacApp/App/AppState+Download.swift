@@ -1,0 +1,205 @@
+import Foundation
+
+extension AppState {
+    // MARK: - 入队
+
+    func startDownload(app: StoreApp, version: VersionOption?) {
+        downloadTasks.append(DownloadTask(app: app, version: version))
+        appendLog("已加入下载任务：\(app.name)")
+        processQueue()
+    }
+
+    func startDownloadSelected() {
+        let apps = results.filter { selectedIDs.contains($0.id) }
+        guard !apps.isEmpty else { return }
+        for app in apps {
+            downloadTasks.append(DownloadTask(app: app, version: nil))
+        }
+        selectedIDs.removeAll()
+        appendLog("已加入 \(apps.count) 个下载任务。")
+        processQueue()
+    }
+
+    func cancelDownload(id: UUID? = nil) {
+        let target = id ?? activeTaskID
+        guard let target,
+              let task = downloadTasks.first(where: { $0.id == target }),
+              task.isActive else { return }
+
+        cancelledTaskIDs.insert(target)
+        if activeTaskID == target { activeWorkTask?.cancel() }
+        updateTask(id: target) {
+            $0.status = .cancelled
+            $0.message = "已取消"
+            $0.finishedAt = Date()
+        }
+        appendLog("已取消下载：\(task.app.name)")
+    }
+
+    // MARK: - 队列调度
+
+    /// 队列串行执行，避免并发请求触发 Apple 侧限流。
+    private func processQueue() {
+        guard queueTask == nil else { return }
+        queueTask = Task { @MainActor in
+            while let next = self.downloadTasks.first(where: { $0.status == .queued }) {
+                if Task.isCancelled { break }
+                let work = Task { @MainActor in await self.runTask(id: next.id) }
+                self.activeWorkTask = work
+                await work.value
+                self.activeWorkTask = nil
+            }
+            self.queueTask = nil
+        }
+    }
+
+    private func updateTask(id: UUID, _ mutate: (inout DownloadTask) -> Void) {
+        guard let index = downloadTasks.firstIndex(where: { $0.id == id }) else { return }
+        mutate(&downloadTasks[index])
+    }
+
+    private func failTask(id: UUID, message: String) {
+        updateTask(id: id) {
+            $0.status = .failed
+            $0.message = message
+            $0.finishedAt = Date()
+        }
+        errorMessage = "下载失败：\(message)"
+        appendLog("下载失败：\(message)")
+    }
+
+    // MARK: - 单个任务执行
+
+    private func runTask(id: UUID) async {
+        guard let client else {
+            failTask(id: id, message: Self.missingEngineMessage)
+            return
+        }
+        guard let task = downloadTasks.first(where: { $0.id == id }) else { return }
+        let app = task.app
+        let version = task.version
+
+        activeTaskID = id
+        updateTask(id: id) { $0.status = .downloading; $0.message = "准备中…" }
+        defer { if activeTaskID == id { activeTaskID = nil } }
+
+        if let size = await AppStoreLookup().expectedSize(appID: app.appID, storefront: account?.storefront) {
+            updateTask(id: id) { $0.totalBytes = size }
+        }
+
+        let outputDirectory = settings.outputDirectoryURL
+        do {
+            try FileManager.default.createDirectory(at: outputDirectory, withIntermediateDirectories: true)
+        } catch {
+            failTask(id: id, message: "无法创建下载目录：\(error.localizedDescription)")
+            return
+        }
+
+        let safeName = FileNameSanitizer.sanitize(app.name)
+        let versionLabel = FileNameSanitizer.sanitize(task.versionLabel)
+        let temporaryName = "\(safeName)_\(versionLabel).download.ipa"
+        let temporaryURL = outputDirectory.appendingPathComponent(temporaryName)
+        DownloadTempFiles.remove(in: outputDirectory, prefix: temporaryName)
+
+        let monitor = Task { @MainActor in
+            var lastBytes: Int64 = 0
+            var lastTime = Date()
+            while !Task.isCancelled {
+                let size = DownloadTempFiles.largestSize(in: outputDirectory, prefix: temporaryName)
+                let now = Date()
+                let elapsed = now.timeIntervalSince(lastTime)
+                if elapsed >= Self.progressSampleInterval {
+                    let delta = size - lastBytes
+                    self.updateTask(id: id) {
+                        $0.bytesWritten = size
+                        if delta > 0 { $0.speed = Double(delta) / elapsed }
+                    }
+                    lastBytes = size
+                    lastTime = now
+                }
+                try? await Task.sleep(nanoseconds: Self.progressPollInterval)
+            }
+        }
+        defer { monitor.cancel() }
+
+        appendLog("开始下载：\(app.name)（ID \(app.appID)）")
+        updateTask(id: id) { $0.message = "正在连接 App Store…" }
+        let result = try? await client.download(appID: app.appID, version: version, output: temporaryURL)
+
+        if Task.isCancelled || cancelledTaskIDs.contains(id) {
+            cancelledTaskIDs.remove(id)
+            DownloadTempFiles.remove(in: outputDirectory, prefix: temporaryName)
+            updateTask(id: id) { $0.status = .cancelled; $0.message = "已取消"; $0.finishedAt = Date() }
+            appendLog("下载已取消：\(app.name)")
+            return
+        }
+
+        guard let result, result.exitCode == 0,
+              FileManager.default.fileExists(atPath: temporaryURL.path) else {
+            DownloadTempFiles.remove(in: outputDirectory, prefix: temporaryName)
+            failTask(id: id, message: client.errorMessage(from: result))
+            return
+        }
+
+        guard let finalURL = finalizeDownload(temporaryURL: temporaryURL,
+                                              app: app,
+                                              version: version,
+                                              versionLabel: versionLabel,
+                                              safeName: safeName,
+                                              in: outputDirectory) else {
+            DownloadTempFiles.remove(in: outputDirectory, prefix: temporaryName)
+            return
+        }
+        DownloadTempFiles.remove(in: outputDirectory, prefix: temporaryName)
+
+        let file = IPAFile(url: finalURL)
+        updateTask(id: id) {
+            $0.status = .completed
+            $0.bytesWritten = file.byteSize
+            $0.message = "已完成"
+            $0.outputURL = finalURL
+            $0.finishedAt = Date()
+        }
+        appendLog("已保存：\(file.name)")
+        refreshLocalFiles()
+        completedFile = file
+    }
+
+    /// 读取 IPA 元数据并按设置重命名，失败时记录错误并返回 nil。
+    private func finalizeDownload(temporaryURL: URL,
+                                  app: StoreApp,
+                                  version: VersionOption?,
+                                  versionLabel: String,
+                                  safeName: String,
+                                  in outputDirectory: URL) -> URL? {
+        let metadata = IPAReader.metadata(at: temporaryURL)
+        let minOS = metadata?.minOS ?? version?.minimumOSVersion ?? "NA"
+        let platform = metadata?.platform ?? "iOS"
+
+        var parts = [safeName]
+        if settings.includeAppID { parts.append("id\(app.appID)") }
+        parts.append(versionLabel)
+        if settings.includeMinIOS {
+            parts.append(platform)
+            parts.append("\(minOS)+")
+        }
+        if settings.includeAccount, let email = account?.email {
+            parts.append(FileNameSanitizer.sanitize(email))
+        }
+
+        let finalName = parts.joined(separator: "_").replacingOccurrences(of: " ", with: "_") + ".ipa"
+        let finalURL = outputDirectory.appendingPathComponent(finalName)
+
+        if FileManager.default.fileExists(atPath: finalURL.path) {
+            try? FileManager.default.removeItem(at: finalURL)
+        }
+        do {
+            try FileManager.default.moveItem(at: temporaryURL, to: finalURL)
+            return finalURL
+        } catch {
+            errorMessage = "保存 IPA 失败：\(error.localizedDescription)"
+            appendLog("保存 IPA 失败：\(error.localizedDescription)")
+            return nil
+        }
+    }
+}

@@ -1,0 +1,79 @@
+import Foundation
+import SwiftUI
+
+/// 应用全局状态。按职责拆分到多个扩展文件：
+/// - `AppState+Account.swift`：登录态检查、登录、登出
+/// - `AppState+Search.swift`：搜索与版本列表
+/// - `AppState+Download.swift`：下载队列与进度
+/// - `AppState+Files.swift`：本地文件、分享、设置
+@MainActor
+final class AppState: ObservableObject {
+    // 账号
+    @Published var account: AccountInfo?
+    @Published var isCheckingAuth = true
+    @Published var showLogin = false
+
+    // 搜索与版本
+    @Published var searchText = ""
+    @Published var results: [StoreApp] = []
+    @Published var selectedIDs: Set<Int> = []
+    @Published var versionApps: StoreApp?
+    @Published var versions: [VersionOption] = []
+    @Published var isLoadingVersions = false
+
+    // 下载
+    @Published var downloadTasks: [DownloadTask] = []
+    @Published var activeTaskID: UUID?
+    @Published var completedFile: IPAFile?
+
+    // 通用
+    @Published var isBusy = false
+    @Published var busyTitle = ""
+    @Published var logs: [String] = []
+    @Published var localFiles: [IPAFile] = []
+    @Published var settings = AppSettings.load()
+    @Published var errorMessage: String?
+
+    let client: IpatoolClient?
+
+    // 下载队列的内部调度状态。跨文件扩展需要访问，因此放在主类中。
+    var queueTask: Task<Void, Never>?
+    var activeWorkTask: Task<Void, Never>?
+    var cancelledTaskIDs: Set<UUID> = []
+
+    static let progressSampleInterval: TimeInterval = 0.5
+    static let progressPollInterval: UInt64 = 200_000_000
+
+    var activeTask: DownloadTask? {
+        guard let activeTaskID else { return nil }
+        return downloadTasks.first { $0.id == activeTaskID }
+    }
+
+    init() {
+        self.client = IpatoolLocator.url().map { IpatoolClient(executable: $0) }
+    }
+
+    // MARK: - 初始化
+
+    func initialize() async {
+        await checkAuth()
+        refreshLocalFiles()
+    }
+
+    // MARK: - 日志
+
+    func appendLog(_ message: String) {
+        logs.append("[\(DateFormat.time(Date()))] \(message)")
+        if logs.count > Self.maxLogLines {
+            logs.removeFirst(logs.count - Self.maxLogLines)
+        }
+    }
+
+    func copyLogs() {
+        guard !logs.isEmpty else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(logs.joined(separator: "\n"), forType: .string)
+    }
+
+    private static let maxLogLines = 200
+}
