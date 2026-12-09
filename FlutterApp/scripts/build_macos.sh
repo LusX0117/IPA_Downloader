@@ -20,10 +20,20 @@ rm -rf "$OUT_APP"
 cp -R "$SRC_APP" "$OUT_APP"
 
 PLIST="$OUT_APP/Contents/Info.plist"
-/usr/libexec/PlistBuddy -c "Set :CFBundleName IPA Downloader" "$PLIST"
-/usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName IPA Downloader" "$PLIST"
-/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" "$PLIST"
-/usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD_NUMBER" "$PLIST"
+# Flutter 生成的 Info.plist 不一定包含全部这些键；存在则 Set，不存在则 Add。
+set_plist_string() {
+  local key="$1"
+  local value="$2"
+  if /usr/libexec/PlistBuddy -c "Print :$key" "$PLIST" >/dev/null 2>&1; then
+    /usr/libexec/PlistBuddy -c "Set :$key \"$value\"" "$PLIST"
+  else
+    /usr/libexec/PlistBuddy -c "Add :$key string \"$value\"" "$PLIST"
+  fi
+}
+set_plist_string "CFBundleName" "IPA Downloader"
+set_plist_string "CFBundleDisplayName" "IPA Downloader"
+set_plist_string "CFBundleShortVersionString" "$VERSION"
+set_plist_string "CFBundleVersion" "$BUILD_NUMBER"
 
 echo "==> Ad-hoc 签名应用"
 codesign --force --deep --sign - "$OUT_APP"
