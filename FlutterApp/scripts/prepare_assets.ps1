@@ -21,3 +21,5 @@ if (-not (Test-Path (Join-Path $appDir 'macos')) -or -not (Test-Path (Join-Path 
   Write-Host '==> 生成 Flutter 原生平台目录'
   flutter create --platforms=macos,windows --project-name ipa_downloader $appDir
 }
+
+& (Join-Path $scriptDir 'install_icons.ps1')

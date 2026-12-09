@@ -778,5 +778,12 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> setThemeMode(AppThemeMode mode) async {
+    if (settings.themeMode == mode) return;
+    settings = settings.copyWith(themeMode: mode);
+    await _saveSettings();
+    notifyListeners();
+  }
+
   Future<String?> currentProxy() => _systemProxy.url();
 }

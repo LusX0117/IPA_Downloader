@@ -1,6 +1,6 @@
 name: Release
 
-# 推送版本标签（v* 或数字开头）时自动构建双平台并发布；也可在 Actions 页面手动触发（会创建草稿 Release）。
+# 推送版本标签（v* 或数字开头）时自动构建 Flutter 双平台 + SwiftUI 原生版并发布；手动触发生成草稿 Release。
 on:
   push:
     tags:
@@ -56,7 +56,7 @@ jobs:
           echo "版本：${VERSION}，标签：${TAG}，草稿：${DRAFT}"
 
   build_macos:
-    name: 构建 macOS DMG
+    name: 构建 Flutter macOS DMG
     needs: version
     runs-on: macos-15
     timeout-minutes: 45
@@ -111,9 +111,45 @@ jobs:
           path: IPA-Downloader-Windows-x64.zip
           if-no-files-found: error
 
+  build_swiftui:
+    name: 构建 SwiftUI 原生版 DMG
+    needs: version
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 写入版本号到 Info.plist
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          PLIST="IPAMacApp/Info.plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${VERSION}" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${BUILD_NUMBER}" "$PLIST"
+
+      - name: 构建原生 DMG
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          chmod +x IPAMacApp/build_app.sh IPAMacApp/make_dmg.sh
+          SWIFT_BUILD_FLAGS=--disable-sandbox ./IPAMacApp/build_app.sh
+          ./IPAMacApp/make_dmg.sh "$VERSION"
+          # 与 Flutter 版 DMG 区分文件名
+          mv "IPA-Downloader-${VERSION}.dmg" "IPA-Downloader-Native-${VERSION}.dmg"
+
+      - name: 上传构建产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-dmg
+          path: IPA-Downloader-Native-${{ needs.version.outputs.version }}.dmg
+          if-no-files-found: error
+
   release:
     name: 发布到 Releases
-    needs: [version, build_macos, build_windows]
+    needs: [version, build_macos, build_windows, build_swiftui]
     runs-on: ubuntu-latest
     steps:
       # gh release 需要 git 仓库上下文来确定 tag 对应的 commit，必须先检出。
@@ -136,9 +172,11 @@ jobs:
           set -euo pipefail
           cd dist
           DMG="IPA-Downloader-${VERSION}.dmg"
+          NATIVE_DMG="IPA-Downloader-Native-${VERSION}.dmg"
           ZIP="IPA-Downloader-Windows-x64.zip"
           files=()
           [[ -f "$DMG" ]] && files+=("$DMG")
+          [[ -f "$NATIVE_DMG" ]] && files+=("$NATIVE_DMG")
           [[ -f "$ZIP" ]] && files+=("$ZIP")
           if [[ ${#files[@]} -eq 0 ]]; then
             echo "没有可发布的构建产物" >&2
@@ -151,7 +189,7 @@ jobs:
             echo "创建草稿 Release ${TAG}"
             gh release create "$TAG" "${files[@]}" \
               --title "IPA Downloader ${VERSION}" \
-              --notes "自动构建的 macOS 与 Windows 桌面版。" \
+              --notes "自动构建：Flutter 版（macOS / Windows）与 SwiftUI 原生版（macOS）。" \
               --draft
           else
             echo "创建正式 Release ${TAG}"

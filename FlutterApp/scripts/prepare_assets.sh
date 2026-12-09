@@ -27,3 +27,5 @@ if [[ ! -d "$APP_DIR/macos" || ! -d "$APP_DIR/windows" ]]; then
   echo "==> 生成 Flutter 原生平台目录"
   flutter create --platforms=macos,windows --project-name ipa_downloader "$APP_DIR"
 fi
+
+"$SCRIPT_DIR/install_icons.sh"

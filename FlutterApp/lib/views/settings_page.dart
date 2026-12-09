@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:provider/provider.dart';
 
+import '../models/app_settings.dart';
 import '../state/app_state.dart';
 
 class SettingsPage extends StatelessWidget {
@@ -63,6 +64,44 @@ class SettingsPage extends StatelessWidget {
                   onPressed: state.openDownloadsFolder,
                   icon: const Icon(Icons.folder_open_outlined),
                   label: const Text('打开下载目录'),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 16),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('外观', style: TextStyle(fontSize: 17)),
+                const SizedBox(height: 12),
+                SegmentedButton<AppThemeMode>(
+                  segments: const [
+                    ButtonSegment(
+                      value: AppThemeMode.system,
+                      icon: Icon(Icons.brightness_auto_outlined),
+                      label: Text('跟随系统'),
+                    ),
+                    ButtonSegment(
+                      value: AppThemeMode.light,
+                      icon: Icon(Icons.light_mode_outlined),
+                      label: Text('浅色'),
+                    ),
+                    ButtonSegment(
+                      value: AppThemeMode.dark,
+                      icon: Icon(Icons.dark_mode_outlined),
+                      label: Text('深色'),
+                    ),
+                  ],
+                  selected: {settings.themeMode},
+                  onSelectionChanged: (selection) {
+                    if (selection.isNotEmpty) {
+                      state.setThemeMode(selection.first);
+                    }
+                  },
                 ),
               ],
             ),
