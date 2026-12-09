@@ -116,6 +116,10 @@ jobs:
     needs: [version, build_macos, build_windows]
     runs-on: ubuntu-latest
     steps:
+      # gh release 需要 git 仓库上下文来确定 tag 对应的 commit，必须先检出。
+      - name: 检出代码
+        uses: actions/checkout@v4
+
       - name: 下载构建产物
         uses: actions/download-artifact@v4
         with:
