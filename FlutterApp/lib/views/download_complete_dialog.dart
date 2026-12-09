@@ -43,11 +43,24 @@ class DownloadCompleteDialog extends StatelessWidget {
         ),
       ),
       actions: [
-        OutlinedButton.icon(
-          onPressed: () => state.shareFile(file),
-          icon: const Icon(Icons.share_outlined),
-          label: const Text('分享'),
-        ),
+        if (state.supportsShareSheet)
+          OutlinedButton.icon(
+            onPressed: () => state.shareFile(file),
+            icon: const Icon(Icons.share_outlined),
+            label: const Text('分享'),
+          )
+        else ...[
+          OutlinedButton.icon(
+            onPressed: () => state.openFile(file),
+            icon: const Icon(Icons.open_in_new_outlined),
+            label: const Text('打开文件'),
+          ),
+          OutlinedButton.icon(
+            onPressed: () => state.copyPath(file),
+            icon: const Icon(Icons.copy_outlined),
+            label: const Text('复制路径'),
+          ),
+        ],
         OutlinedButton.icon(
           onPressed: () => state.revealInFileManager(file),
           icon: const Icon(Icons.folder_open_outlined),

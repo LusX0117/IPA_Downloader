@@ -704,12 +704,35 @@ class AppState extends ChangeNotifier {
     if (notify) notifyListeners();
   }
 
+  /// Windows 无 AirDrop/系统分享面板，界面据此切换为本地文件操作。
+  bool get supportsShareSheet => _platform.supportsShareSheet;
+
   Future<void> openDownloadsFolder() async {
     await _platform.openDirectory(settings.outputDirectory);
   }
 
   Future<void> revealInFileManager(IpaFile file) async {
     await _platform.revealFile(file.path);
+  }
+
+  Future<void> openFile(IpaFile file) async {
+    try {
+      await _platform.openFile(file.path);
+      appendLog('已打开文件：${file.name}');
+    } catch (error) {
+      errorMessage = '打开文件失败：$error';
+      notifyListeners();
+    }
+  }
+
+  Future<void> copyPath(IpaFile file) async {
+    try {
+      await _platform.copyPath(file.path);
+      appendLog('已复制路径：${file.path}');
+    } catch (error) {
+      errorMessage = '复制路径失败：$error';
+      notifyListeners();
+    }
   }
 
   Future<void> shareFile(IpaFile file) async {

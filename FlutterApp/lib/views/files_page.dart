@@ -81,11 +81,24 @@ class FilesPage extends StatelessWidget {
                         trailing: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            IconButton(
-                              tooltip: '分享',
-                              icon: const Icon(Icons.share_outlined),
-                              onPressed: () => state.shareFile(file),
-                            ),
+                            if (state.supportsShareSheet)
+                              IconButton(
+                                tooltip: '分享',
+                                icon: const Icon(Icons.share_outlined),
+                                onPressed: () => state.shareFile(file),
+                              )
+                            else ...[
+                              IconButton(
+                                tooltip: '打开文件',
+                                icon: const Icon(Icons.open_in_new_outlined),
+                                onPressed: () => state.openFile(file),
+                              ),
+                              IconButton(
+                                tooltip: '复制路径',
+                                icon: const Icon(Icons.copy_outlined),
+                                onPressed: () => state.copyPath(file),
+                              ),
+                            ],
                             IconButton(
                               tooltip: '在文件管理器显示',
                               icon: const Icon(Icons.folder_open_outlined),
@@ -106,9 +119,11 @@ class FilesPage extends StatelessWidget {
         Container(
           padding: const EdgeInsets.all(16),
           color: Theme.of(context).colorScheme.surface,
-          child: const Text(
-            '分享说明：在系统分享面板中选择分享目标。IPA 能否直接安装，取决于 iOS 版本与签名方式。',
-            style: TextStyle(fontSize: 12),
+          child: Text(
+            state.supportsShareSheet
+                ? '分享说明：在系统分享面板中选择分享目标，可通过 AirDrop 发送到其他设备。IPA 能否直接安装，取决于 iOS 版本与签名方式。'
+                : 'Windows 没有系统分享面板：可打开文件、在文件管理器中定位，或复制路径发送到其他设备。IPA 能否直接安装，取决于 iOS 版本与签名方式。',
+            style: const TextStyle(fontSize: 12),
           ),
         ),
       ],
