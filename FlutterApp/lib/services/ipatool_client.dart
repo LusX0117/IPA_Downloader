@@ -25,6 +25,7 @@ class IpatoolClient {
     String? home,
     String? passphrase,
     void Function(ProcessHandle process)? onStart,
+    void Function(int percent)? onProgress,
   }) async {
     final environment = await _systemProxy.environment();
     if (home != null && home.isNotEmpty) {
@@ -36,12 +37,15 @@ class IpatoolClient {
       if (passphrase != null && passphrase.isNotEmpty) ...['--keychain-passphrase', passphrase],
       ...arguments,
     ];
+    // ipatool 在非 TTY 下把进度以 PROGRESS:<整数> 写到 stderr，可能是分块到达的。
+    final parser = _ProgressStreamParser(onProgress);
     return _runner.run(
       executable: executable,
       arguments: args,
       environment: environment,
       timeout: timeout,
       onStart: onStart == null ? null : (process) => onStart(ProcessHandle(process)),
+      onStderrChunk: onProgress == null ? null : parser.feed,
     );
   }
 
@@ -146,6 +150,7 @@ class IpatoolClient {
     String? home,
     String? passphrase,
     void Function(ProcessHandle process)? onStart,
+    void Function(int percent)? onProgress,
   }) {
     final args = <String>['download', '-i', '$appId', '-o', outputPath];
     if (version != null) {
@@ -159,6 +164,7 @@ class IpatoolClient {
       home: home,
       passphrase: passphrase,
       onStart: onStart,
+      onProgress: onProgress,
     );
   }
 
@@ -201,5 +207,53 @@ class ProcessHandle {
     } catch (_) {
       // 进程可能已退出。
     }
+  }
+}
+
+/// 从流式 stderr 中增量解析 `PROGRESS:<整数>`（ipatool 在非 TTY 下的进度输出）。
+/// stderr 按块到达，进度 token 可能被截断，故跨块缓冲累积后解析。
+class _ProgressStreamParser {
+  final void Function(int percent)? _onProgress;
+  String _buffer = '';
+  int _lastValue = -1;
+
+  _ProgressStreamParser(this._onProgress);
+
+  void feed(String chunk) {
+    _buffer += chunk;
+    const marker = 'PROGRESS:';
+    var searchFrom = 0;
+    var keepFrom = 0;
+    while (true) {
+      final idx = _buffer.indexOf(marker, searchFrom);
+      if (idx < 0) break;
+      var cursor = idx + marker.length;
+      while (cursor < _buffer.length &&
+          _buffer.codeUnitAt(cursor) >= 48 && _buffer.codeUnitAt(cursor) <= 57) {
+        cursor++;
+      }
+      // 数字后须跟非数字字符才算完整；顶到末尾可能未结束，留待下一块拼接。
+      if (cursor > idx + marker.length && cursor < _buffer.length) {
+        final value = int.tryParse(_buffer.substring(idx + marker.length, cursor));
+        if (value != null) _emit(value);
+        keepFrom = cursor;
+        searchFrom = cursor;
+      } else {
+        keepFrom = idx;
+        break;
+      }
+    }
+    // 丢弃已完整消费的前缀，只保留可能未完整 token 的尾部。
+    _buffer = _buffer.substring(keepFrom);
+    if (_buffer.length > 40) {
+      _buffer = _buffer.substring(_buffer.length - 40);
+    }
+  }
+
+  void _emit(int value) {
+    final clamped = value.clamp(0, 100);
+    if (clamped == _lastValue) return;
+    _lastValue = clamped;
+    _onProgress?.call(clamped);
   }
 }

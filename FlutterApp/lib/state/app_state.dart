@@ -794,6 +794,12 @@ class AppState extends ChangeNotifier {
         home: activeHome,
         passphrase: await activePassphrase,
         onStart: (process) => _activeProcess = process,
+        onProgress: (percent) {
+          if (task.reportedPercent != percent) {
+            task.reportedPercent = percent;
+            notifyListeners();
+          }
+        },
       );
 
       if (_cancelledTaskIds.remove(task.id) ||

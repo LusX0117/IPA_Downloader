@@ -25,15 +25,21 @@ struct IpatoolClient {
         _ arguments: [String],
         timeout: TimeInterval? = nil,
         home: URL? = nil,
-        passphrase: String? = nil
+        passphrase: String? = nil,
+        onProgress: (@Sendable (Int) -> Void)? = nil
     ) async throws -> CommandResult {
         var environment = SystemProxy.environment()
         if let home { environment["HOME"] = home.path }
+
+        // ipatool 在非 TTY 下把进度以 PROGRESS:<整数> 写到 stderr。
+        // stderr 按块到达，进度 token 可能被截断，故用跨块缓冲累积后解析。
+        let parser = ProgressStreamParser(onProgress: onProgress)
         return try await runner.run(
             passphraseArguments(passphrase) + arguments,
             executable: executable,
             environment: environment,
-            timeout: timeout
+            timeout: timeout,
+            onStderrChunk: { chunk in parser.feed(chunk) }
         )
     }
 
@@ -115,7 +121,8 @@ struct IpatoolClient {
         version: VersionOption?,
         output: URL,
         home: URL? = nil,
-        passphrase: String? = nil
+        passphrase: String? = nil,
+        onProgress: (@Sendable (Int) -> Void)? = nil
     ) async throws -> CommandResult {
         var args = ["download", "-i", "\(appID)", "-o", output.path]
         if let version {
@@ -123,6 +130,54 @@ struct IpatoolClient {
         } else {
             args += ["--purchase"]
         }
-        return try await run(args, timeout: 1800, home: home, passphrase: passphrase)
+        return try await run(args, timeout: 1800, home: home, passphrase: passphrase, onProgress: onProgress)
+    }
+}
+
+/// 从流式 stderr 中增量解析 `PROGRESS:<整数>`。
+/// 每次 feed 会累积文本、取出所有完整 token，并保留末尾一段以拼接被分块截断的 token。
+/// 回调在 Process 的 readabilityHandler 上触发，用锁保护可变状态。
+final class ProgressStreamParser: @unchecked Sendable {
+    private let onProgress: (@Sendable (Int) -> Void)?
+    private let lock = NSLock()
+    private var buffer = ""
+    private var lastValue = -1
+
+    init(onProgress: (@Sendable (Int) -> Void)?) {
+        self.onProgress = onProgress
+    }
+
+    func feed(_ chunk: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        buffer += chunk
+        // 逐段扫描 PROGRESS: 后的数字；只有数字后跟非数字字符才算完整 token，
+        // 数字顶到缓冲末尾可能未结束，留待下一块拼接。
+        var searchStart = buffer.startIndex
+        var keepFrom = buffer.startIndex
+        while let range = buffer.range(of: "PROGRESS:", range: searchStart..<buffer.endIndex) {
+            let numberStart = range.upperBound
+            var cursor = numberStart
+            while cursor < buffer.endIndex, buffer[cursor].isNumber { cursor = buffer.index(after: cursor) }
+            if cursor > numberStart, cursor < buffer.endIndex,
+               let value = Int(buffer[numberStart..<cursor]) {
+                emit(value)
+                keepFrom = cursor
+                searchStart = cursor
+            } else {
+                keepFrom = range.lowerBound
+                break
+            }
+        }
+        // 丢弃已完整消费的前缀，只保留可能未完整 token 的尾部。
+        buffer = String(buffer[keepFrom...])
+        if buffer.count > 40 { buffer = String(buffer.suffix(40)) }
+    }
+
+    private func emit(_ value: Int) {
+        let clamped = min(100, max(0, value))
+        guard clamped != lastValue else { return }
+        lastValue = clamped
+        onProgress?(clamped)
     }
 }

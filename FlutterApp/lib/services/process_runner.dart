@@ -23,6 +23,7 @@ class ProcessRunner {
     Map<String, String>? environment,
     Duration? timeout,
     void Function(Process process)? onStart,
+    void Function(String chunk)? onStderrChunk,
   }) async {
     final process = await Process.start(
       executable,
@@ -33,7 +34,12 @@ class ProcessRunner {
     onStart?.call(process);
 
     final stdoutFuture = process.stdout.transform(utf8.decoder).join();
-    final stderrFuture = process.stderr.transform(utf8.decoder).join();
+    // stderr 边读边回调（ipatool 的 PROGRESS:<整数> 在此流式输出），同时累积完整文本。
+    final stderrBuffer = StringBuffer();
+    final stderrFuture = process.stderr.transform(utf8.decoder).forEach((chunk) {
+      stderrBuffer.write(chunk);
+      onStderrChunk?.call(chunk);
+    });
 
     final int exitCode;
     if (timeout == null) {
@@ -46,10 +52,10 @@ class ProcessRunner {
     }
 
     final stdout = await stdoutFuture;
-    final stderr = await stderrFuture;
+    await stderrFuture;
     return CommandResult(
       stdout: stdout,
-      stderr: stderr,
+      stderr: stderrBuffer.toString(),
       exitCode: exitCode,
     );
   }

@@ -13,6 +13,8 @@ class DownloadTask {
   DownloadStatus status;
   int bytesWritten;
   int? totalBytes;
+  /// ipatool 经 stderr 的 PROGRESS:<整数> 报告的真实进度（0-100）。
+  int? reportedPercent;
   double speed;
   String message;
   String? outputPath;
@@ -28,6 +30,7 @@ class DownloadTask {
         createdAt = DateTime.now();
 
   double get progress {
+    if (reportedPercent != null) return (reportedPercent! / 100).clamp(0, 1).toDouble();
     if (totalBytes == null || totalBytes! <= 0) return 0;
     return (bytesWritten / totalBytes!).clamp(0, 0.99).toDouble();
   }
@@ -36,6 +39,13 @@ class DownloadTask {
       status == DownloadStatus.queued || status == DownloadStatus.downloading;
 
   String get progressDescription {
+    if (reportedPercent != null) {
+      if (totalBytes != null && totalBytes! > 0) {
+        final written = formatBytes((totalBytes! * progress).round());
+        return '$written / ${formatBytes(totalBytes!)} · ${(progress * 100).round()}%';
+      }
+      return '已下载 ${(progress * 100).round()}%';
+    }
     final written = formatBytes(bytesWritten);
     if (totalBytes == null || totalBytes! <= 0) return written;
     return '$written / ${formatBytes(totalBytes!)} · ${(progress * 100).round()}%';

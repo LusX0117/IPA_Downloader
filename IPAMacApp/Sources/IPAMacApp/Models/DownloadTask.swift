@@ -15,6 +15,8 @@ struct DownloadTask: Identifiable, Equatable {
     var status: Status = .queued
     var bytesWritten: Int64 = 0
     var totalBytes: Int64?
+    /// ipatool 通过 stderr 的 PROGRESS:<整数> 报告的真实下载百分比（0-100）。
+    var reportedPercent: Int?
     var speed: Double = 0
     var message = ""
     var outputURL: URL?
@@ -27,8 +29,12 @@ struct DownloadTask: Identifiable, Equatable {
         self.version = version
     }
 
-    /// 参考大小来自 App Store 的当前版本，历史版本可能不准，因此进度上限锁在 99%。
+    /// 优先使用 ipatool 报告的真实进度；无 PROGRESS 输出时回退到文件扫描估算。
+    /// 参考大小来自 App Store 的当前版本，历史版本可能不准，因此非真实进度上限锁在 99%。
     var progress: Double {
+        if let percent = reportedPercent {
+            return Double(percent) / 100.0
+        }
         guard let totalBytes, totalBytes > 0 else { return 0 }
         return min(Double(bytesWritten) / Double(totalBytes), 0.99)
     }
@@ -38,6 +44,13 @@ struct DownloadTask: Identifiable, Equatable {
     }
 
     var progressDescription: String {
+        if reportedPercent != nil {
+            if let totalBytes, totalBytes > 0 {
+                let written = ByteFormat.fileSize(Int64(Double(totalBytes) * progress))
+                return "\(written) / \(ByteFormat.fileSize(totalBytes)) · \(Int(progress * 100))%"
+            }
+            return "已下载 \(Int(progress * 100))%"
+        }
         let written = ByteFormat.fileSize(bytesWritten)
         guard let totalBytes, totalBytes > 0 else { return written }
         return "\(written) / \(ByteFormat.fileSize(totalBytes)) · \(Int(progress * 100))%"

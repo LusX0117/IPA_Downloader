@@ -22,7 +22,8 @@ struct ProcessRunner {
              executable: URL,
              workingDirectory: URL? = nil,
              environment: [String: String]? = nil,
-             timeout: TimeInterval? = nil) async throws -> CommandResult {
+             timeout: TimeInterval? = nil,
+             onStderrChunk: (@Sendable (String) -> Void)? = nil) async throws -> CommandResult {
         guard FileManager.default.isExecutableFile(atPath: executable.path) else {
             throw ProcessRunnerError.missingExecutable(executable.path)
         }
@@ -50,6 +51,10 @@ struct ProcessRunner {
             let chunk = handle.availableData
             guard !chunk.isEmpty else { return }
             stderrBuffer.withLock { $0.append(chunk) }
+            if let onStderrChunk {
+                let text = String(decoding: chunk, as: UTF8.self)
+                onStderrChunk(text)
+            }
         }
 
         try process.run()

@@ -124,12 +124,18 @@ extension AppState {
 
         appendLog("开始下载：\(app.name)（ID \(app.appID)）")
         updateTask(id: id) { $0.message = "正在连接 App Store…" }
+        // ipatool 通过 stderr 的 PROGRESS:<整数> 报告真实进度；回调来自进程读取线程，派发回主线程更新 UI。
         let result = try? await client.download(
             appID: app.appID,
             version: version,
             output: temporaryURL,
             home: activeHome,
-            passphrase: activePassphrase
+            passphrase: activePassphrase,
+            onProgress: { percent in
+                Task { @MainActor [weak self] in
+                    self?.updateTask(id: id) { $0.reportedPercent = percent }
+                }
+            }
         )
 
         if Task.isCancelled || cancelledTaskIDs.contains(id) {
