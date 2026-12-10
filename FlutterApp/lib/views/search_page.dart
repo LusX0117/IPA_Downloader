@@ -2,11 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../models/download_task.dart';
+import '../models/store_app.dart';
 import '../state/app_state.dart';
+import '../theme/app_theme.dart';
 import 'account_bar.dart';
 import 'download_complete_dialog.dart';
 import 'log_panel.dart';
-import 'login_dialog.dart';
+import 'ui_kit.dart';
 import 'versions_dialog.dart';
 
 class SearchPage extends StatefulWidget {
@@ -50,105 +52,253 @@ class _SearchPageState extends State<SearchPage> {
     }
 
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const AccountBar(),
         Padding(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
-          child: Row(
+          padding: const EdgeInsets.fromLTRB(24, 20, 24, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(
-                child: TextField(
-                  controller: _searchController,
-                  onChanged: (value) => state.searchText = value,
-                  onSubmitted: (_) => state.search(),
-                  decoration: const InputDecoration(
-                    hintText: '应用名称、App Store 链接或 App ID（多个用逗号分隔）',
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                ),
+              const PageHeading(
+                title: '搜索与下载',
+                subtitle: '从 App Store 查找应用，选择版本后加入下载队列',
+                icon: Icons.search_rounded,
               ),
-              const SizedBox(width: 12),
-              FilledButton(
-                onPressed: state.isBusy ? null : () => state.search(),
-                child: const Text('搜索'),
+              const SizedBox(height: 18),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _searchController,
+                      onChanged: (value) => state.searchText = value,
+                      onSubmitted: (_) => state.search(),
+                      decoration: InputDecoration(
+                        hintText: '应用名称、App Store 链接或 App ID（多个用逗号分隔）',
+                        prefixIcon: const Icon(Icons.search_rounded, size: 19),
+                        suffixIcon: _searchController.text.isEmpty
+                            ? null
+                            : IconButton(
+                                tooltip: '清空',
+                                icon: const Icon(Icons.close_rounded, size: 16),
+                                onPressed: () {
+                                  _searchController.clear();
+                                  state.searchText = '';
+                                  setState(() {});
+                                },
+                              ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  FilledButton.icon(
+                    onPressed: state.isBusy ? null : () => state.search(),
+                    icon: const Icon(Icons.search_rounded, size: 16),
+                    label: const Text('搜索'),
+                  ),
+                ],
               ),
             ],
           ),
         ),
         _ProgressSection(task: active, busyTitle: state.isBusy ? state.busyTitle : ''),
         Expanded(
-          child: ListView.builder(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            itemCount: state.results.length,
-            itemBuilder: (context, index) {
-              final app = state.results[index];
-              final selected = state.selectedIds.contains(app.appId);
-              return Card(
-                child: ListTile(
-                  leading: Checkbox(
-                    value: selected,
-                    onChanged: (value) =>
-                        state.toggleSelection(app.appId, value ?? false),
+          child: state.results.isEmpty
+              ? Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 24, 24, 8),
+                  child: Card(
+                    child: EmptyState(
+                      icon: Icons.apps_outlined,
+                      title: '还没有搜索结果',
+                      message: '输入应用名称、App Store 链接或 App ID，开始查找你要下载的应用。',
+                    ),
                   ),
-                  title: Text(app.name),
-                  subtitle: Text(
-                    app.bundleId.isEmpty
-                        ? 'ID ${app.appId}'
-                        : 'ID ${app.appId} · ${app.bundleId}',
-                  ),
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(app.version),
-                      const SizedBox(width: 12),
-                      FilledButton.tonal(
-                        onPressed: state.account == null || state.isBusy
-                            ? null
-                            : () => state.startDownload(app: app),
-                        child: const Text('下载最新版'),
+                )
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(24, 6, 24, 8),
+                      child: SectionLabel(
+                        icon: Icons.list_rounded,
+                        text: '搜索结果',
+                        trailing: '共 ${state.results.length} 个结果',
                       ),
-                      const SizedBox(width: 8),
-                      OutlinedButton(
-                        onPressed: () => showDialog(
-                          context: context,
-                          builder: (_) => VersionsDialog(app: app),
-                        ),
-                        child: const Text('选版本'),
+                    ),
+                    Expanded(
+                      child: ListView.separated(
+                        padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+                        itemCount: state.results.length,
+                        separatorBuilder: (_, __) => const SizedBox(height: 10),
+                        itemBuilder: (context, index) {
+                          final app = state.results[index];
+                          final selected = state.selectedIds.contains(app.appId);
+                          return _AppCard(
+                            app: app,
+                            selected: selected,
+                            canDownload: state.account != null && !state.isBusy,
+                            onToggle: (value) =>
+                                state.toggleSelection(app.appId, value ?? false),
+                            onDownload: () => state.startDownload(app: app),
+                            onVersions: () => showDialog(
+                              context: context,
+                              builder: (_) => VersionsDialog(app: app),
+                            ),
+                          );
+                        },
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
-              );
-            },
-          ),
         ),
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-          child: Row(
-            children: [
-              FilledButton.tonal(
-                onPressed: state.selectedIds.isEmpty ||
-                        state.account == null ||
-                        state.isBusy
-                    ? null
-                    : () => state.startDownloadSelected(),
-                child: Text('下载选中最新版（${state.selectedIds.length}）'),
+          padding: const EdgeInsets.fromLTRB(24, 4, 24, 10),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.surface,
+              borderRadius: BorderRadius.circular(AppRadii.md),
+              border: Border.all(
+                color: Theme.of(context)
+                    .colorScheme
+                    .outlineVariant
+                    .withOpacity(0.5),
               ),
-              const SizedBox(width: 10),
-              OutlinedButton(
-                onPressed: state.selectedIds.isEmpty
-                    ? null
-                    : () => state.clearSelection(),
-                child: const Text('清空选择'),
-              ),
-              const Spacer(),
-              Text('共 ${state.results.length} 个结果'),
-            ],
+            ),
+            child: Row(
+              children: [
+                InfoTag(
+                  icon: Icons.checklist_rounded,
+                  text: '已选 ${state.selectedIds.length} 个',
+                ),
+                const SizedBox(width: 10),
+                FilledButton.icon(
+                  onPressed: state.selectedIds.isEmpty ||
+                          state.account == null ||
+                          state.isBusy
+                      ? null
+                      : () => state.startDownloadSelected(),
+                  icon: const Icon(Icons.download_rounded, size: 16),
+                  label: const Text('下载选中最新版'),
+                ),
+                const SizedBox(width: 8),
+                OutlinedButton(
+                  onPressed: state.selectedIds.isEmpty
+                      ? null
+                      : () => state.clearSelection(),
+                  child: const Text('清空选择'),
+                ),
+                const Spacer(),
+                Text(
+                  '共 ${state.results.length} 个结果',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
-        const SizedBox(height: 160, child: LogPanel()),
+        const SizedBox(height: 150, child: LogPanel()),
       ],
+    );
+  }
+}
+
+class _AppCard extends StatelessWidget {
+  final StoreApp app;
+  final bool selected;
+  final bool canDownload;
+  final ValueChanged<bool?> onToggle;
+  final VoidCallback onDownload;
+  final VoidCallback onVersions;
+
+  const _AppCard({
+    required this.app,
+    required this.selected,
+    required this.canDownload,
+    required this.onToggle,
+    required this.onDownload,
+    required this.onVersions,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final name = app.name;
+    final appId = app.appId;
+    final bundleId = app.bundleId;
+    final version = app.version;
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        child: Row(
+          children: [
+            Checkbox(
+              value: selected,
+              onChanged: onToggle,
+              visualDensity: VisualDensity.compact,
+              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            AppIconTile(name: name, seed: appId, size: 42),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 7),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      InfoTag(
+                        icon: Icons.numbers,
+                        text: 'ID $appId',
+                        color: scheme.onSurfaceVariant,
+                      ),
+                      if (bundleId.isNotEmpty)
+                        InfoTag(
+                          icon: Icons.badge_outlined,
+                          text: bundleId,
+                          color: scheme.onSurfaceVariant,
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 12),
+            InfoTag(
+              icon: Icons.label_outlined,
+              text: version.isEmpty ? '—' : version,
+              color: AppPalette.cyan,
+            ),
+            const SizedBox(width: 14),
+            OutlinedButton.icon(
+              onPressed: onVersions,
+              icon: const Icon(Icons.history_rounded, size: 15),
+              label: const Text('选版本'),
+            ),
+            const SizedBox(width: 8),
+            FilledButton.icon(
+              onPressed: canDownload ? onDownload : null,
+              icon: const Icon(Icons.download_rounded, size: 15),
+              label: const Text('下载'),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -161,57 +311,133 @@ class _ProgressSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     final currentTask = task;
+
     if (currentTask == null && busyTitle.isEmpty) {
       return const SizedBox.shrink();
     }
+
     if (currentTask == null) {
       return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
-        child: Row(
-          children: [
-            const SizedBox(
-              width: 14,
-              height: 14,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            ),
-            const SizedBox(width: 10),
-            Text(busyTitle),
-          ],
+        padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          decoration: BoxDecoration(
+            color: scheme.primary.withOpacity(0.07),
+            borderRadius: BorderRadius.circular(AppRadii.md),
+            border: Border.all(color: scheme.primary.withOpacity(0.18)),
+          ),
+          child: Row(
+            children: [
+              const SizedBox(
+                width: 14,
+                height: 14,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+              const SizedBox(width: 10),
+              Text(busyTitle, style: const TextStyle(fontSize: 12)),
+            ],
+          ),
         ),
       );
     }
 
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Text('正在下载 ${currentTask.app.name}'),
-              const Spacer(),
-              if (currentTask.speedDescription.isNotEmpty)
-                Text(currentTask.speedDescription),
-              const SizedBox(width: 10),
-              OutlinedButton(
-                onPressed: () =>
-                    context.read<AppState>().cancelDownload(currentTask.id),
-                child: const Text('取消'),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+      child: Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            colors: [
+              scheme.primary.withOpacity(0.11),
+              AppPalette.cyan.withOpacity(0.06),
+            ],
+            begin: Alignment.centerLeft,
+            end: Alignment.centerRight,
+          ),
+          borderRadius: BorderRadius.circular(AppRadii.lg),
+          border: Border.all(color: scheme.primary.withOpacity(0.2)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 30,
+                  height: 30,
+                  decoration: BoxDecoration(
+                    gradient: AppPalette.brandGradient,
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(
+                    Icons.arrow_downward_rounded,
+                    size: 16,
+                    color: Colors.white,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    '正在下载 ${currentTask.app.name}',
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                if (currentTask.speedDescription.isNotEmpty)
+                  InfoTag(
+                    icon: Icons.bolt_outlined,
+                    text: currentTask.speedDescription,
+                    color: AppPalette.cyan,
+                  ),
+                const SizedBox(width: 10),
+                OutlinedButton(
+                  onPressed: () =>
+                      context.read<AppState>().cancelDownload(currentTask.id),
+                  child: const Text('取消'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(AppRadii.pill),
+              child: LinearProgressIndicator(
+                value: currentTask.progress,
+                minHeight: 8,
+                backgroundColor: scheme.primary.withOpacity(0.14),
+                color: scheme.primary,
               ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          LinearProgressIndicator(value: currentTask.progress),
-          const SizedBox(height: 4),
-          Row(
-            children: [
-              Text(currentTask.progressDescription),
-              const Spacer(),
-              Text(currentTask.message),
-            ],
-          ),
-        ],
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Text(
+                  currentTask.progressDescription,
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const Spacer(),
+                Flexible(
+                  child: Text(
+                    currentTask.message,
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.right,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }

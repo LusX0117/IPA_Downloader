@@ -52,6 +52,17 @@ struct IpatoolClient {
         try await run(["auth", "info", "--format", "json"], timeout: 30)
     }
 
+    /// 首轮登录失败时判断是否只是缺少双重认证验证码。
+    static func needsTwoFactor(_ result: CommandResult) -> Bool {
+        let text = "\(result.stdout)\n\(result.stderr)".lowercased()
+        return text.contains("two-factor") ||
+            text.contains("two factor") ||
+            text.contains("2fa") ||
+            text.contains("verification code") ||
+            text.contains("second factor") ||
+            text.contains("验证码")
+    }
+
     func login(email: String, password: String, code: String, passphrase: String) async throws -> CommandResult {
         var args = ["auth", "login", "-e", email, "-p", password]
         if !code.isEmpty { args += ["-a", code] }

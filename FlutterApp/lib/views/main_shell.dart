@@ -2,9 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../state/app_state.dart';
+import '../theme/app_theme.dart';
 import 'files_page.dart';
 import 'search_page.dart';
 import 'settings_page.dart';
+import 'two_factor_dialog.dart';
+import 'ui_kit.dart';
 
 class MainShell extends StatefulWidget {
   const MainShell({super.key});
@@ -16,23 +19,12 @@ class MainShell extends StatefulWidget {
 class _MainShellState extends State<MainShell> {
   int _index = 0;
   String? _lastError;
+  bool _twoFactorShown = false;
 
-  static const _destinations = [
-    NavigationRailDestination(
-      icon: Icon(Icons.search_outlined),
-      selectedIcon: Icon(Icons.search),
-      label: Text('搜索与下载'),
-    ),
-    NavigationRailDestination(
-      icon: Icon(Icons.folder_outlined),
-      selectedIcon: Icon(Icons.folder),
-      label: Text('本地 IPA'),
-    ),
-    NavigationRailDestination(
-      icon: Icon(Icons.settings_outlined),
-      selectedIcon: Icon(Icons.settings),
-      label: Text('设置'),
-    ),
+  static const _navItems = [
+    (icon: Icons.search_rounded, label: '搜索与下载'),
+    (icon: Icons.folder_open_rounded, label: '本地 IPA'),
+    (icon: Icons.tune_rounded, label: '设置'),
   ];
 
   @override
@@ -45,17 +37,11 @@ class _MainShellState extends State<MainShell> {
 
   @override
   Widget build(BuildContext context) {
-    final error = context.watch<AppState>().errorMessage;
-    if (error != null && error != _lastError) {
-      _lastError = error;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(error)),
-        );
-      });
-    }
-    if (error == null) _lastError = null;
+    final state = context.watch<AppState>();
+    final scheme = Theme.of(context).colorScheme;
+
+    _handleError(state.errorMessage);
+    _handleTwoFactor(state.twoFactorRequired);
 
     final page = switch (_index) {
       1 => const FilesPage(),
@@ -66,16 +52,227 @@ class _MainShellState extends State<MainShell> {
     return Scaffold(
       body: Row(
         children: [
-          NavigationRail(
-            selectedIndex: _index,
-            onDestinationSelected: (index) => setState(() => _index = index),
-            labelType: NavigationRailLabelType.all,
-            minWidth: 92,
-            destinations: _destinations,
+          Container(
+            width: 224,
+            decoration: BoxDecoration(
+              color: scheme.surface,
+              border: Border(
+                right: BorderSide(color: scheme.outlineVariant.withOpacity(0.5)),
+              ),
+            ),
+            child: SafeArea(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 22, 20, 26),
+                    child: Row(
+                      children: [
+                        const BrandMark(size: 42),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'IPA Studio',
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w700,
+                                  color: scheme.onSurface,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                'App 下载管理',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: scheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 22),
+                    child: Text(
+                      '工作区',
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 1.2,
+                        color: scheme.onSurfaceVariant.withOpacity(0.8),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  for (var i = 0; i < _navItems.length; i++)
+                    _NavTile(
+                      icon: _navItems[i].icon,
+                      label: _navItems[i].label,
+                      selected: _index == i,
+                      onTap: () => setState(() => _index = i),
+                    ),
+                  const Spacer(),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 18),
+                    child: Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: scheme.surfaceVariant.withOpacity(0.35),
+                        borderRadius: BorderRadius.circular(AppRadii.md),
+                        border: Border.all(
+                          color: scheme.outlineVariant.withOpacity(0.4),
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Icon(
+                                Icons.bolt_rounded,
+                                size: 14,
+                                color: AppPalette.brandStart,
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                '本地工具 · 无需上传',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: scheme.onSurface,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            '仅供娱乐与学习使用',
+                            style: TextStyle(
+                              fontSize: 10,
+                              color: scheme.onSurfaceVariant.withOpacity(0.8),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ),
-          const VerticalDivider(width: 1),
           Expanded(child: page),
         ],
+      ),
+    );
+  }
+
+  void _handleError(String? error) {
+    if (error == null) {
+      _lastError = null;
+      return;
+    }
+    if (error == _lastError) return;
+    _lastError = error;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(error),
+            behavior: SnackBarBehavior.floating,
+            margin: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(AppRadii.md),
+            ),
+            action: SnackBarAction(
+              label: '知道了',
+              onPressed: () => context.read<AppState>().clearError(),
+            ),
+          ),
+        );
+      context.read<AppState>().clearError();
+    });
+  }
+
+  void _handleTwoFactor(bool required) {
+    if (!required || _twoFactorShown) return;
+    _twoFactorShown = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => const TwoFactorDialog(),
+      ).whenComplete(() => _twoFactorShown = false);
+    });
+  }
+}
+
+class _NavTile extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _NavTile({
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
+      child: Material(
+        color: selected
+            ? scheme.primary.withOpacity(0.11)
+            : Colors.transparent,
+        borderRadius: BorderRadius.circular(AppRadii.md),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(AppRadii.md),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+            child: Row(
+              children: [
+                Icon(
+                  icon,
+                  size: 18,
+                  color: selected ? scheme.primary : scheme.onSurfaceVariant,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                      color: selected ? scheme.primary : scheme.onSurface,
+                    ),
+                  ),
+                ),
+                if (selected)
+                  Container(
+                    width: 6,
+                    height: 6,
+                    decoration: const BoxDecoration(
+                      gradient: AppPalette.brandGradient,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

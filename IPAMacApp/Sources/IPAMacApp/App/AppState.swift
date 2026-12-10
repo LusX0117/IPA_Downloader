@@ -12,6 +12,13 @@ final class AppState: ObservableObject {
     @Published var account: AccountInfo?
     @Published var isCheckingAuth = true
     @Published var showLogin = false
+    @Published var twoFactorRequired = false
+
+    // 登录两阶段流程的临时凭据；供 AppState+Account.swift 访问，故不用 private。
+    var pendingEmail: String?
+    var pendingPassword: String?
+    var pendingPassphrase: String?
+    var pendingRemember = false
 
     // 搜索与版本
     @Published var searchText = ""

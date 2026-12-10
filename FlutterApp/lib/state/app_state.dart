@@ -56,6 +56,12 @@ class AppState extends ChangeNotifier {
   AccountInfo? account;
   bool isCheckingAuth = true;
   bool showLogin = false;
+  bool twoFactorRequired = false;
+
+  String? _pendingEmail;
+  String? _pendingPassword;
+  String? _pendingPassphrase;
+  bool _pendingRemember = false;
 
   String searchText = '';
   List<StoreApp> results = [];
@@ -194,40 +200,89 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 第一轮登录不传验证码；ipatool 报告需要双重认证时再弹窗询问。
   Future<void> login({
     required String email,
     required String password,
-    required String code,
     required String passphrase,
     required bool remember,
   }) async {
-    if (email.trim().isEmpty || password.isEmpty) {
+    final normalizedEmail = email.trim();
+    if (normalizedEmail.isEmpty || password.isEmpty) {
       errorMessage = '请填写邮箱和密码。';
       notifyListeners();
       return;
     }
+    _pendingEmail = normalizedEmail;
+    _pendingPassword = password;
+    _pendingPassphrase = passphrase;
+    _pendingRemember = remember;
+    await _performLogin(code: '');
+  }
+
+  Future<void> submitTwoFactor(String code) async {
+    if (code.trim().isEmpty) {
+      errorMessage = '请输入双重认证验证码。';
+      notifyListeners();
+      return;
+    }
+    await _performLogin(code: code.trim());
+  }
+
+  void cancelTwoFactor() {
+    twoFactorRequired = false;
+    errorMessage = null;
+    _clearPendingCredentials();
+    notifyListeners();
+  }
+
+  void _clearPendingCredentials() {
+    _pendingEmail = null;
+    _pendingPassword = null;
+    _pendingPassphrase = null;
+    _pendingRemember = false;
+  }
+
+  Future<void> _performLogin({required String code}) async {
     final client = _client;
+    final email = _pendingEmail;
+    final password = _pendingPassword;
+    final passphrase = _pendingPassphrase ?? '';
+
     if (client == null) {
       errorMessage = missingEngineMessage;
       notifyListeners();
       return;
     }
+    if (email == null || password == null) {
+      errorMessage = '登录信息已失效，请重新登录。';
+      twoFactorRequired = false;
+      notifyListeners();
+      return;
+    }
 
-    setBusy(true, '正在登录 Apple 账号…');
+    setBusy(true, code.isEmpty ? '正在登录 Apple 账号…' : '正在验证双重认证…');
     try {
       final result = await client.login(
-        email: email.trim(),
+        email: email,
         password: password,
-        code: code.trim(),
+        code: code,
         passphrase: passphrase,
       );
       if (result.exitCode == 0) {
-        if (remember && passphrase.isNotEmpty) {
+        if (_pendingRemember && passphrase.isNotEmpty) {
           await _secureStore.save(passphrase);
         }
-        appendLog('Apple 账号登录成功：${email.trim()}');
+        appendLog('Apple 账号登录成功：$email');
         showLogin = false;
+        twoFactorRequired = false;
+        _clearPendingCredentials();
         await checkAuth();
+      } else if (code.isEmpty && IpatoolClient.needsTwoFactor(result)) {
+        twoFactorRequired = true;
+        showLogin = false;
+        errorMessage = null;
+        appendLog('账号需要双重认证，请输入验证码。');
       } else {
         final detail = client.errorMessage(result);
         errorMessage = '登录失败：$detail';

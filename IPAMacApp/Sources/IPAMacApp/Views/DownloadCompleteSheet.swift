@@ -8,24 +8,52 @@ struct DownloadCompleteSheet: View {
 
     var body: some View {
         VStack(spacing: 18) {
-            Image(systemName: "checkmark.circle.fill")
-                .font(.system(size: 54))
-                .foregroundStyle(.green)
-
-            Text("下载完成").font(.title2.weight(.semibold))
-
-            VStack(spacing: 4) {
-                Text(file.name)
-                    .font(.subheadline.weight(.medium))
-                    .textSelection(.enabled)
-                Text("版本 \(file.versionText) · 最低 iOS \(file.minIOSText) · \(file.sizeText)")
-                    .font(.caption).foregroundStyle(.secondary)
+            ZStack {
+                Circle()
+                    .fill(AppTheme.success.opacity(0.12))
+                Image(systemName: "checkmark")
+                    .font(.system(size: 28, weight: .bold))
+                    .foregroundStyle(AppTheme.success)
             }
-            .frame(maxWidth: .infinity)
+            .frame(width: 64, height: 64)
 
-            Divider()
+            VStack(spacing: 5) {
+                Text("下载完成")
+                    .font(.title2.weight(.semibold))
+                Text("IPA 已保存到本地目录")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
 
-            HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 9) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(AppTheme.brandGradient)
+                        Image(systemName: "doc.zipper")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.white)
+                    }
+                    .frame(width: 30, height: 30)
+                    Text(file.name)
+                        .font(.subheadline.weight(.semibold))
+                        .textSelection(.enabled)
+                        .lineLimit(2)
+                }
+
+                HStack(spacing: 6) {
+                    StatusTag(text: "版本 \(file.versionText)", systemImage: "tag", color: .secondary)
+                    StatusTag(text: "iOS \(file.minIOSText)", systemImage: "iphone", color: .secondary)
+                    StatusTag(text: file.sizeText, systemImage: "internaldrive", color: .secondary)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(14)
+            .appCard(radius: AppTheme.radiusSmall)
+
+            Divider().overlay(AppTheme.hairline)
+
+            HStack(spacing: 10) {
                 Button {
                     state.shareViaAirDrop(file)
                 } label: {
@@ -33,6 +61,7 @@ struct DownloadCompleteSheet: View {
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
+                .tint(AppTheme.brandStart)
 
                 Button {
                     state.shareViaSystemPicker(file)
@@ -43,15 +72,21 @@ struct DownloadCompleteSheet: View {
                 .buttonStyle(.bordered)
             }
 
-            HStack(spacing: 12) {
-                Button { state.revealInFinder(file) } label: {
+            HStack(spacing: 10) {
+                Button {
+                    state.revealInFinder(file)
+                } label: {
                     Label("在 Finder 显示", systemImage: "folder")
                 }
+                .controlSize(.small)
+                Spacer()
                 Button("完成") { dismiss() }
+                    .buttonStyle(.borderedProminent)
+                    .tint(AppTheme.brandStart)
                     .keyboardShortcut(.defaultAction)
             }
         }
-        .padding(28)
-        .frame(width: 440)
+        .padding(26)
+        .frame(width: 450)
     }
 }

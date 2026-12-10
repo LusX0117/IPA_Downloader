@@ -14,13 +14,35 @@ struct ContentView: View {
 
     var body: some View {
         NavigationSplitView {
-            List(selection: $selection) {
-                Label("搜索与下载", systemImage: "magnifyingglass").tag(SidebarItem.search)
-                Label("本地 IPA", systemImage: "folder").tag(SidebarItem.files)
-                Label("设置", systemImage: "gearshape").tag(SidebarItem.settings)
+            VStack(spacing: 0) {
+                brandHeader
+
+                Divider()
+                    .padding(.horizontal, 12)
+
+                List(selection: $selection) {
+                    Section {
+                        navLabel("搜索与下载", systemImage: "magnifyingglass", tint: AppTheme.brandStart)
+                            .tag(SidebarItem.search)
+                        navLabel("本地 IPA", systemImage: "folder", tint: .orange)
+                            .tag(SidebarItem.files)
+                        navLabel("设置", systemImage: "gearshape", tint: .secondary)
+                            .tag(SidebarItem.settings)
+                    } header: {
+                        Text("工作区")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                }
+                .listStyle(.sidebar)
+                .scrollContentBackground(.hidden)
+                .frame(minWidth: 200)
+
+                Spacer(minLength: 0)
+
+                sidebarFooter
             }
-            .listStyle(.sidebar)
-            .frame(minWidth: 190)
+            .background(AppTheme.canvas)
         } detail: {
             Group {
                 switch selection {
@@ -29,9 +51,11 @@ struct ContentView: View {
                 default: SearchView(state: state)
                 }
             }
-            .frame(minWidth: 760, minHeight: 600)
+            .frame(minWidth: 780, minHeight: 620)
+            .background(AppTheme.canvas)
         }
         .sheet(isPresented: $state.showLogin) { LoginView(state: state) }
+        .sheet(isPresented: $state.twoFactorRequired) { TwoFactorView(state: state) }
         .sheet(item: $state.versionApps) { app in VersionSheet(app: app, state: state) }
         .sheet(item: $state.completedFile) { file in DownloadCompleteSheet(file: file, state: state) }
         .alert("提示", isPresented: Binding(
@@ -43,5 +67,50 @@ struct ContentView: View {
             Text(state.errorMessage ?? "")
         }
         .task { await state.initialize() }
+    }
+
+    private var brandHeader: some View {
+        HStack(spacing: 11) {
+            BrandMark(size: 40)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("IPA Studio")
+                    .font(.system(size: 15, weight: .bold))
+                Text("App 下载管理")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 20)
+        .padding(.bottom, 16)
+    }
+
+    private func navLabel(_ title: String, systemImage: String, tint: Color) -> some View {
+        Label {
+            Text(title)
+        } icon: {
+            Image(systemName: systemImage)
+                .foregroundStyle(tint)
+        }
+    }
+
+    private var sidebarFooter: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: "bolt.fill")
+                    .font(.caption)
+                    .foregroundStyle(AppTheme.brandStart)
+                Text("本地工具 · 无需上传")
+                    .font(.caption.weight(.semibold))
+            }
+            Text("仅供娱乐与学习使用")
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .appCard(radius: AppTheme.radiusSmall)
+        .padding(14)
     }
 }

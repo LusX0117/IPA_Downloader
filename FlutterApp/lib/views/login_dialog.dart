@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../state/app_state.dart';
+import '../theme/app_theme.dart';
+import 'ui_kit.dart';
 
 class LoginDialog extends StatefulWidget {
   const LoginDialog({super.key});
@@ -13,7 +15,6 @@ class LoginDialog extends StatefulWidget {
 class _LoginDialogState extends State<LoginDialog> {
   final _email = TextEditingController();
   final _password = TextEditingController();
-  final _code = TextEditingController();
   final _passphrase = TextEditingController();
   bool _remember = true;
 
@@ -21,7 +22,6 @@ class _LoginDialogState extends State<LoginDialog> {
   void dispose() {
     _email.dispose();
     _password.dispose();
-    _code.dispose();
     _passphrase.dispose();
     super.dispose();
   }
@@ -31,7 +31,6 @@ class _LoginDialogState extends State<LoginDialog> {
     await state.login(
       email: _email.text,
       password: _password.text,
-      code: _code.text,
       passphrase: _passphrase.text,
       remember: _remember,
     );
@@ -40,20 +39,32 @@ class _LoginDialogState extends State<LoginDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final busy = context.watch<AppState>().isBusy;
+    final state = context.watch<AppState>();
+    final busy = state.isBusy;
 
     return AlertDialog(
-      title: const Text('登录 Apple 账号'),
+      titlePadding: const EdgeInsets.fromLTRB(24, 22, 24, 12),
+      contentPadding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+      actionsPadding: const EdgeInsets.fromLTRB(24, 8, 20, 20),
+      title: const ModalHeader(
+        icon: Icons.account_circle_outlined,
+        title: '登录 Apple 账号',
+        subtitle: '若账号开启双重认证，下一步会单独弹窗询问验证码。',
+      ),
       content: SizedBox(
         width: 420,
         child: Column(
           mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            const SizedBox(height: 8),
             TextField(
               controller: _email,
+              autocorrect: false,
+              keyboardType: TextInputType.emailAddress,
               decoration: const InputDecoration(
                 labelText: 'Apple ID 邮箱',
-                border: OutlineInputBorder(),
+                prefixIcon: Icon(Icons.alternate_email_rounded, size: 17),
               ),
             ),
             const SizedBox(height: 12),
@@ -62,15 +73,7 @@ class _LoginDialogState extends State<LoginDialog> {
               obscureText: true,
               decoration: const InputDecoration(
                 labelText: '密码',
-                border: OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _code,
-              decoration: const InputDecoration(
-                labelText: '双重认证验证码（可选）',
-                border: OutlineInputBorder(),
+                prefixIcon: Icon(Icons.lock_outline_rounded, size: 17),
               ),
             ),
             const SizedBox(height: 12),
@@ -79,13 +82,13 @@ class _LoginDialogState extends State<LoginDialog> {
               obscureText: true,
               decoration: const InputDecoration(
                 labelText: 'Keychain 口令（可选）',
-                border: OutlineInputBorder(),
+                prefixIcon: Icon(Icons.key_outlined, size: 17),
               ),
             ),
             const SizedBox(height: 8),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              title: const Text('把口令存到本机钥匙串'),
+              title: const Text('把口令存到本机凭据存储'),
               value: _remember,
               onChanged: (value) => setState(() => _remember = value),
             ),
@@ -98,8 +101,9 @@ class _LoginDialogState extends State<LoginDialog> {
           child: const Text('取消'),
         ),
         FilledButton(
-          onPressed:
-              busy || _email.text.isEmpty || _password.text.isEmpty ? null : _submit,
+          onPressed: busy || _email.text.isEmpty || _password.text.isEmpty
+              ? null
+              : _submit,
           child: busy
               ? const SizedBox(
                   width: 16,

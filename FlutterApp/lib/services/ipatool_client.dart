@@ -84,6 +84,17 @@ class IpatoolClient {
     );
   }
 
+  /// 首轮登录失败时判断是否只是缺少双重认证验证码。
+  static bool needsTwoFactor(CommandResult result) {
+    final text = '${result.stdout}\n${result.stderr}'.toLowerCase();
+    return text.contains('two-factor') ||
+        text.contains('two factor') ||
+        text.contains('2fa') ||
+        text.contains('verification code') ||
+        text.contains('second factor') ||
+        text.contains('验证码');
+  }
+
   Future<CommandResult> login({
     required String email,
     required String password,

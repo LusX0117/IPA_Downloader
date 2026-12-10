@@ -1,6 +1,6 @@
 name: Release
 
-# 推送版本标签（v* 或数字开头）时自动构建 Flutter 双平台 + SwiftUI 原生版并发布；手动触发生成草稿 Release。
+# 推送版本标签（v* 或数字开头）时自动构建 Flutter Windows 版 + SwiftUI macOS 原生版并发布；手动触发生成草稿 Release。
 on:
   push:
     tags:
@@ -55,35 +55,6 @@ jobs:
           echo "draft=${DRAFT}" >> "$GITHUB_OUTPUT"
           echo "版本：${VERSION}，标签：${TAG}，草稿：${DRAFT}"
 
-  build_macos:
-    name: 构建 Flutter macOS DMG
-    needs: version
-    runs-on: macos-15
-    timeout-minutes: 45
-    steps:
-      - name: 检出代码
-        uses: actions/checkout@v4
-
-      - name: 安装 Flutter
-        uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-
-      - name: 构建 DMG
-        env:
-          VERSION: ${{ needs.version.outputs.version }}
-          BUILD_NUMBER: ${{ github.run_number }}
-        run: |
-          chmod +x FlutterApp/scripts/*.sh
-          ./FlutterApp/scripts/build_macos.sh
-
-      - name: 上传构建产物
-        uses: actions/upload-artifact@v4
-        with:
-          name: macos-dmg
-          path: IPA-Downloader-${{ needs.version.outputs.version }}.dmg
-          if-no-files-found: error
-
   build_windows:
     name: 构建 Windows 压缩包
     needs: version
@@ -137,7 +108,7 @@ jobs:
           chmod +x IPAMacApp/build_app.sh IPAMacApp/make_dmg.sh
           SWIFT_BUILD_FLAGS=--disable-sandbox ./IPAMacApp/build_app.sh
           ./IPAMacApp/make_dmg.sh "$VERSION"
-          # 与 Flutter 版 DMG 区分文件名
+          # 明确标识这是 SwiftUI 原生版，便于以后扩展
           mv "IPA-Downloader-${VERSION}.dmg" "IPA-Downloader-Native-${VERSION}.dmg"
 
       - name: 上传构建产物
@@ -149,7 +120,7 @@ jobs:
 
   release:
     name: 发布到 Releases
-    needs: [version, build_macos, build_windows, build_swiftui]
+    needs: [version, build_windows, build_swiftui]
     runs-on: ubuntu-latest
     steps:
       # gh release 需要 git 仓库上下文来确定 tag 对应的 commit，必须先检出。
@@ -171,11 +142,9 @@ jobs:
         run: |
           set -euo pipefail
           cd dist
-          DMG="IPA-Downloader-${VERSION}.dmg"
           NATIVE_DMG="IPA-Downloader-Native-${VERSION}.dmg"
           ZIP="IPA-Downloader-Windows-x64.zip"
           files=()
-          [[ -f "$DMG" ]] && files+=("$DMG")
           [[ -f "$NATIVE_DMG" ]] && files+=("$NATIVE_DMG")
           [[ -f "$ZIP" ]] && files+=("$ZIP")
           if [[ ${#files[@]} -eq 0 ]]; then
@@ -189,7 +158,7 @@ jobs:
             echo "创建草稿 Release ${TAG}"
             gh release create "$TAG" "${files[@]}" \
               --title "IPA Downloader ${VERSION}" \
-              --notes "自动构建：Flutter 版（macOS / Windows）与 SwiftUI 原生版（macOS）。" \
+              --notes "自动构建：Flutter Windows 版与 SwiftUI macOS 原生版。" \
               --draft
           else
             echo "创建正式 Release ${TAG}"
