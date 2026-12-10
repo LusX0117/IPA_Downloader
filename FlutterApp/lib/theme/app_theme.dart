@@ -84,7 +84,7 @@ class AppTheme {
     return base.copyWith(
       scaffoldBackgroundColor: canvas,
       visualDensity: VisualDensity.comfortable,
-      cardTheme: CardTheme(
+      cardTheme: CardThemeData(
         color: scheme.surface,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
@@ -169,7 +169,7 @@ class AppTheme {
           borderRadius: BorderRadius.circular(AppRadii.md),
         ),
       ),
-      dialogTheme: DialogTheme(
+      dialogTheme: DialogThemeData(
         backgroundColor: scheme.surface,
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
