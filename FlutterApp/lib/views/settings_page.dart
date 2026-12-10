@@ -190,7 +190,7 @@ class SettingsPage extends StatelessWidget {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      'IPA Downloader · Windows 桌面版',
+                      'IPA Studio · Windows 桌面版',
                       style: TextStyle(
                         fontSize: 11,
                         color: scheme.onSurfaceVariant,
@@ -202,7 +202,7 @@ class SettingsPage extends StatelessWidget {
             ),
             const SizedBox(height: 14),
             Text(
-              '本项目由 IPA Downloader 脚本衍生而来，Windows 桌面界面使用 Flutter 构建，'
+              '本项目由上游下载脚本衍生而来，Windows 桌面界面使用 Flutter 构建，'
               'macOS 由 SwiftUI 原生版承载，两者复用内置的 ipatool-cpp 下载引擎。'
               '界面与构建脚本主要由 AI 生成：Hy4Flash、MiniMax M4、Space Bunny。',
               style: TextStyle(

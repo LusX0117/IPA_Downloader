@@ -6,7 +6,7 @@ set -e
 
 PROJECT_DIR="${0:A:h}"
 ROOT_DIR="${PROJECT_DIR:h}"
-APP_NAME="IPA Downloader"
+APP_NAME="IPA Studio"
 APP_BUNDLE="${ROOT_DIR}/${APP_NAME}.app"
 
 VERSION="${1:-}"
@@ -20,7 +20,7 @@ if [[ ! -d "$APP_BUNDLE" ]]; then
     exit 1
 fi
 
-DMG_NAME="IPA-Downloader-${VERSION}.dmg"
+DMG_NAME="IPA-Studio-${VERSION}.dmg"
 DMG_PATH="${ROOT_DIR}/${DMG_NAME}"
 STAGING_DIR=$(mktemp -d)
 trap 'rm -rf "$STAGING_DIR"' EXIT

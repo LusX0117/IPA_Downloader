@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
-/// Flutter 桌面版只负责 Windows；macOS 由 IPAMacApp 原生版承载。
+/// Flutter 桌面版只负责 Windows；macOS 由 IPA Studio 原生版承载。
 class IpatoolLocator {
   static const environmentKey = 'IPATOOL_PATH';
   static const executableWindows = 'ipatool-cpp-1.3.7-windows-amd64.exe';

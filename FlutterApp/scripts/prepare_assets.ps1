@@ -14,7 +14,7 @@ Copy-Item (Join-Path $rootDir 'Files/AppsList.txt') (Join-Path $appDir 'assets/A
 
 if (-not (Test-Path (Join-Path $appDir 'windows'))) {
   Write-Host '==> 生成 Flutter Windows 原生目录'
-  flutter create --platforms=windows --project-name ipa_downloader $appDir
+  flutter create --platforms=windows --project-name ipa_studio $appDir
 }
 
 & (Join-Path $scriptDir 'install_icons.ps1')

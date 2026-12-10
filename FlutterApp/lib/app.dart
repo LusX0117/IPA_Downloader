@@ -6,8 +6,8 @@ import 'state/app_state.dart';
 import 'theme/app_theme.dart';
 import 'views/main_shell.dart';
 
-class IpaDownloaderApp extends StatelessWidget {
-  const IpaDownloaderApp({super.key});
+class IpaStudioApp extends StatelessWidget {
+  const IpaStudioApp({super.key});
 
   @override
   Widget build(BuildContext context) {

@@ -1,7 +1,7 @@
 import SwiftUI
 
 @main
-struct IPAMacAppApp: App {
+struct IPAStudioApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView()

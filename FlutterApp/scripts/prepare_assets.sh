@@ -1,5 +1,5 @@
 #!/bin/bash
-# 仅 Windows 版使用；macOS 版由 IPAMacApp 原生工程单独准备资源。
+# 仅 Windows 版使用；macOS 版由 IPAStudio 原生工程单独准备资源。
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -19,5 +19,5 @@ cp "$ROOT_DIR/Files/AppsList.txt" "$APP_DIR/assets/AppsList.txt"
 
 if [[ ! -d "$APP_DIR/windows" ]]; then
   echo "==> 生成 Flutter Windows 原生目录"
-  flutter create --platforms=windows --project-name ipa_downloader "$APP_DIR"
+  flutter create --platforms=windows --project-name ipa_studio "$APP_DIR"
 fi

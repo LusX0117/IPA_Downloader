@@ -109,7 +109,7 @@ struct SettingsView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("IPA Studio")
                         .font(.headline)
-                    Text("IPA Downloader 的原生 macOS 界面")
+                    Text("IPA Studio 的原生 macOS 界面")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

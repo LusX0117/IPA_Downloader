@@ -79,7 +79,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: windows-zip
-          path: IPA-Downloader-Windows-x64.zip
+          path: IPA-Studio-Windows-x64.zip
           if-no-files-found: error
 
   build_swiftui:
@@ -97,7 +97,7 @@ jobs:
           BUILD_NUMBER: ${{ github.run_number }}
         run: |
           set -euo pipefail
-          PLIST="IPAMacApp/Info.plist"
+          PLIST="IPAStudio/Info.plist"
           /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${VERSION}" "$PLIST"
           /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${BUILD_NUMBER}" "$PLIST"
 
@@ -105,17 +105,17 @@ jobs:
         env:
           VERSION: ${{ needs.version.outputs.version }}
         run: |
-          chmod +x IPAMacApp/build_app.sh IPAMacApp/make_dmg.sh
-          SWIFT_BUILD_FLAGS=--disable-sandbox ./IPAMacApp/build_app.sh
-          ./IPAMacApp/make_dmg.sh "$VERSION"
+          chmod +x IPAStudio/build_app.sh IPAStudio/make_dmg.sh
+          SWIFT_BUILD_FLAGS=--disable-sandbox ./IPAStudio/build_app.sh
+          ./IPAStudio/make_dmg.sh "$VERSION"
           # 明确标识这是 SwiftUI 原生版，便于以后扩展
-          mv "IPA-Downloader-${VERSION}.dmg" "IPA-Downloader-Native-${VERSION}.dmg"
+          mv "IPA-Studio-${VERSION}.dmg" "IPA-Studio-Native-${VERSION}.dmg"
 
       - name: 上传构建产物
         uses: actions/upload-artifact@v4
         with:
           name: native-dmg
-          path: IPA-Downloader-Native-${{ needs.version.outputs.version }}.dmg
+          path: IPA-Studio-Native-${{ needs.version.outputs.version }}.dmg
           if-no-files-found: error
 
   release:
@@ -142,8 +142,8 @@ jobs:
         run: |
           set -euo pipefail
           cd dist
-          NATIVE_DMG="IPA-Downloader-Native-${VERSION}.dmg"
-          ZIP="IPA-Downloader-Windows-x64.zip"
+          NATIVE_DMG="IPA-Studio-Native-${VERSION}.dmg"
+          ZIP="IPA-Studio-Windows-x64.zip"
           files=()
           [[ -f "$NATIVE_DMG" ]] && files+=("$NATIVE_DMG")
           [[ -f "$ZIP" ]] && files+=("$ZIP")
@@ -157,12 +157,12 @@ jobs:
           elif [[ "$DRAFT" == "true" ]]; then
             echo "创建草稿 Release ${TAG}"
             gh release create "$TAG" "${files[@]}" \
-              --title "IPA Downloader ${VERSION}" \
+              --title "IPA Studio ${VERSION}" \
               --notes "自动构建：Flutter Windows 版与 SwiftUI macOS 原生版。" \
               --draft
           else
             echo "创建正式 Release ${TAG}"
             gh release create "$TAG" "${files[@]}" \
-              --title "IPA Downloader ${VERSION}" \
+              --title "IPA Studio ${VERSION}" \
               --generate-notes
           fi

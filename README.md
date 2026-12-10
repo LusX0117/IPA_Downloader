@@ -1,4 +1,4 @@
-# IPA Studio（原 IPA Downloader）
+# IPA Studio
 
 本仓库是 [kda2495/IPA_Downloader](https://github.com/kda2495/IPA_Downloader) 的 fork（二次开发）。
 
@@ -15,7 +15,7 @@
 仓库提供两个桌面应用，均复用内置的 `ipatool-cpp` 下载引擎：
 
 - **Flutter 版**（`FlutterApp/`）：仅 **Windows**，支持浅色 / 深色 / 跟随系统主题。
-- **SwiftUI 原生版**（`IPAMacApp/`）：仅 **macOS**，采用 AppKit 原生窗口。
+- **SwiftUI 原生版**（`IPAStudio/`）：仅 **macOS**，采用 AppKit 原生窗口。
 
 两者使用同一套视觉语言：渐变品牌标识、卡片化信息分区、状态标签、独立进度卡和两阶段登录弹窗。原有的 PowerShell 脚本、启动器和内置二进制均保持可用。
 
@@ -48,8 +48,8 @@ FlutterApp/                    Flutter Windows 桌面应用
   assets/AppsList.txt         本地应用清单（构建时从 Files/ 复制）
   assets/engine/windows/      构建时复制的 Windows 引擎与依赖库（不入库）
   assets/icon/                应用图标（Windows ICO）
-IPAMacApp/                     SwiftUI 原生版（macOS，参与发布）
-  Sources/IPAMacApp/Views/Design/   macOS 端设计组件
+IPAStudio/                     SwiftUI 原生版（macOS，参与发布）
+  Sources/IPAStudio/Views/Design/   macOS 端设计组件
 IPA_Downloader.ps1             上游 PowerShell 脚本（未改动）
 MainApp/                       内置二进制（ipatool-cpp、libimobiledevice 等，未改动）
 Start_IPA_Downloader_*.{sh,bat,command}   上游启动器（未改动）
@@ -63,20 +63,20 @@ Files/AppsList.txt             本地应用清单
 需要 Flutter SDK（Dart 3.4+）与 Windows 10+。构建脚本会从 `MainApp/windows_amd64/` 复制 ipatool 与依赖库到 `FlutterApp/assets/engine/windows/`，并在原生目录缺失时执行 `flutter create --platforms=windows` 生成 Runner 工程。
 
 ```powershell
-$env:VERSION = "1.0.0"
+$env:VERSION = "5.2.3"
 .\FlutterApp\scripts\build_windows.ps1
 ```
 
-产物为仓库根目录下的 `IPA-Downloader-Windows-x64.zip`。
+产物为仓库根目录下的 `IPA-Studio-Windows-x64.zip`。
 
 ### macOS（SwiftUI 原生）
 
 需要 macOS 13+ 与 Xcode。
 
 ```bash
-SWIFT_BUILD_FLAGS=--disable-sandbox ./IPAMacApp/build_app.sh
-./IPAMacApp/make_dmg.sh 1.0.0
-mv IPA-Downloader-1.0.0.dmg IPA-Downloader-Native-1.0.0.dmg
+SWIFT_BUILD_FLAGS=--disable-sandbox ./IPAStudio/build_app.sh
+./IPAStudio/make_dmg.sh 5.2.3
+mv IPA-Studio-5.2.3.dmg IPA-Studio-Native-5.2.3.dmg
 ```
 
 调试时若想使用仓库外的引擎，可设置环境变量 `IPATOOL_PATH`。
@@ -88,14 +88,14 @@ mv IPA-Downloader-1.0.0.dmg IPA-Downloader-Native-1.0.0.dmg
 **发布方式一：推送标签（推荐）**
 
 ```bash
-git tag v1.0.1
-git push origin v1.0.1
+git tag v5.2.3
+git push origin v5.2.3
 ```
 
-标签支持 `v1.0.1` 或 `1.0.1` 两种写法。推送后自动触发，Release 中包含：
+标签支持 `v5.2.3` 或 `5.2.3` 两种写法。推送后自动触发，Release 中包含：
 
-- `IPA-Downloader-Native-1.0.1.dmg`（SwiftUI 原生版，macOS）
-- `IPA-Downloader-Windows-x64.zip`（Flutter 版，Windows）
+- `IPA-Studio-Native-5.2.3.dmg`（SwiftUI 原生版，macOS）
+- `IPA-Studio-Windows-x64.zip`（Flutter 版，Windows）
 
 **发布方式二：手动触发**
 
@@ -113,7 +113,7 @@ git push origin v1.0.1
 
 ## 已知限制
 
-- Flutter 版只面向 Windows；macOS 请使用 `IPAMacApp` 原生版。
+- Flutter 版只面向 Windows；macOS 请使用 `IPAStudio` 原生版。
 - macOS DMG 为 Apple Silicon（arm64）版本；Windows 压缩包为 x64 版本。
 - 应用均为 ad-hoc 签名 / 未签名，分发给其他用户需自行完成代码签名；Windows 版可能触发 SmartScreen 提示。
 - 下载进度由 ipatool 的进度输出驱动；历史版本的进度可能不如最新版精确。

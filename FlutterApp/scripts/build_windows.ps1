@@ -17,7 +17,7 @@ try {
 }
 
 $releaseDir = Join-Path $appDir 'build/windows/x64/runner/Release'
-$zipPath = Join-Path $rootDir 'IPA-Downloader-Windows-x64.zip'
+$zipPath = Join-Path $rootDir 'IPA-Studio-Windows-x64.zip'
 if (Test-Path $zipPath) {
   Remove-Item $zipPath -Force
 }
