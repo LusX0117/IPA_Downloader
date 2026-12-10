@@ -13,7 +13,7 @@ struct AccountBar: View {
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 0)
             } else if let account = state.account {
-                AccountAvatar(name: account.displayName)
+                accountMenu(account: account)
 
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 6) {
@@ -31,8 +31,13 @@ struct AccountBar: View {
                 if let storefront = account.storefront {
                     StatusTag(text: "商店 \(storefront)", systemImage: "storefront", color: AppTheme.info)
                 }
-                Button("退出") { Task { await state.logout() } }
-                    .controlSize(.small)
+                Button {
+                    state.showAccountManager = true
+                } label: {
+                    Label("账号", systemImage: "person.2")
+                }
+                .controlSize(.small)
+                .help("管理 / 切换账号")
             } else {
                 AccountAvatar(name: "?", inactive: true)
 
@@ -54,11 +59,53 @@ struct AccountBar: View {
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
                 .tint(AppTheme.brandStart)
+
+                if !state.accounts.isEmpty {
+                    Button {
+                        state.showAccountManager = true
+                    } label: {
+                        Image(systemName: "person.2")
+                    }
+                    .controlSize(.small)
+                    .help("切换账号")
+                }
             }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 13)
         .appCard()
+    }
+
+    /// 点击头像弹出账号切换菜单。
+    private func accountMenu(account: AccountInfo) -> some View {
+        Menu {
+            ForEach(state.accounts) { profile in
+                Button {
+                    Task { await state.switchAccount(id: profile.id) }
+                } label: {
+                    if profile.id == state.activeAccountID {
+                        Label("\(profile.displayName)（\(profile.regionLabel)）· 当前", systemImage: "checkmark")
+                    } else {
+                        Label("\(profile.displayName)（\(profile.regionLabel)）", systemImage: "person")
+                    }
+                }
+            }
+            Divider()
+            Button {
+                state.showLogin = true
+            } label: {
+                Label("添加账号…", systemImage: "plus")
+            }
+            Button {
+                state.showAccountManager = true
+            } label: {
+                Label("管理账号…", systemImage: "gearshape")
+            }
+        } label: {
+            AccountAvatar(name: account.displayName)
+        }
+        .buttonStyle(.plain)
+        .help("切换账号")
     }
 }
 

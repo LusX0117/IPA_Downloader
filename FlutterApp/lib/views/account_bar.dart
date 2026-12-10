@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
+import 'account_manager_dialog.dart';
 import 'login_dialog.dart';
 import 'ui_kit.dart';
 
@@ -35,7 +36,57 @@ class AccountBar extends StatelessWidget {
               const SizedBox(width: 12),
               const Text('正在检查 Apple 账号登录状态…'),
             ] else if (account != null) ...[
-              _Avatar(name: account.displayName),
+              PopupMenuButton<String>(
+                onSelected: (id) {
+                  if (id == '__manage__') {
+                    showDialog(
+                      context: context,
+                      builder: (_) => const AccountManagerDialog(),
+                    );
+                  } else {
+                    state.switchAccount(id);
+                  }
+                },
+                itemBuilder: (context) => [
+                  const PopupMenuItem(
+                    value: '__manage__',
+                    child: Row(
+                      children: [
+                        Icon(Icons.manage_accounts_outlined, size: 18),
+                        SizedBox(width: 10),
+                        Text('管理账号'),
+                      ],
+                    ),
+                  ),
+                  const PopupMenuDivider(),
+                  ...state.accounts.map(
+                    (profile) => PopupMenuItem<String>(
+                      value: profile.id,
+                      child: Row(
+                        children: [
+                          Icon(
+                            profile.id == state.activeAccountId
+                                ? Icons.check_circle
+                                : Icons.person_outline,
+                            size: 18,
+                            color: profile.id == state.activeAccountId
+                                ? AppPalette.success
+                                : null,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              '${profile.displayName} · ${profile.regionLabel}',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+                child: _Avatar(name: account.displayName),
+              ),
               const SizedBox(width: 12),
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -76,9 +127,13 @@ class AccountBar extends StatelessWidget {
                   color: AppPalette.cyan,
                 ),
               const SizedBox(width: 12),
-              OutlinedButton(
-                onPressed: () => state.logout(),
-                child: const Text('退出'),
+              OutlinedButton.icon(
+                onPressed: () => showDialog(
+                  context: context,
+                  builder: (_) => const AccountManagerDialog(),
+                ),
+                icon: const Icon(Icons.manage_accounts_outlined, size: 16),
+                label: const Text('账号'),
               ),
             ] else ...[
               _Avatar(name: '?', inactive: true),
@@ -110,6 +165,17 @@ class AccountBar extends StatelessWidget {
                 icon: const Icon(Icons.login_rounded, size: 16),
                 label: const Text('登录账号'),
               ),
+              if (state.accounts.isNotEmpty) ...[
+                const SizedBox(width: 8),
+                OutlinedButton.icon(
+                  onPressed: () => showDialog(
+                    context: context,
+                    builder: (_) => const AccountManagerDialog(),
+                  ),
+                  icon: const Icon(Icons.manage_accounts_outlined, size: 16),
+                  label: const Text('切换账号'),
+                ),
+              ],
             ],
           ],
         ),

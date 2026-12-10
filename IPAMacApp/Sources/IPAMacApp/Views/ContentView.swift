@@ -55,6 +55,7 @@ struct ContentView: View {
             .background(AppTheme.canvas)
         }
         .sheet(isPresented: $state.showLogin) { LoginView(state: state) }
+        .sheet(isPresented: $state.showAccountManager) { AccountManagerView(state: state) }
         .sheet(isPresented: $state.twoFactorRequired) { TwoFactorView(state: state) }
         .sheet(item: $state.versionApps) { app in VersionSheet(app: app, state: state) }
         .sheet(item: $state.completedFile) { file in DownloadCompleteSheet(file: file, state: state) }

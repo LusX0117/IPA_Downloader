@@ -5,82 +5,52 @@ import '../models/account_info.dart';
 import '../models/store_app.dart';
 import '../models/version_option.dart';
 import 'process_runner.dart';
-import 'secure_store.dart';
 import 'system_proxy.dart';
 
 class IpatoolClient {
   final String executable;
   final ProcessRunner _runner;
-  final SecureStore _secureStore;
   final SystemProxy _systemProxy;
 
   const IpatoolClient({
     required this.executable,
     ProcessRunner? runner,
-    SecureStore? secureStore,
     SystemProxy? systemProxy,
   })  : _runner = runner ?? const ProcessRunner(),
-        _secureStore = secureStore ?? const SecureStore(),
         _systemProxy = systemProxy ?? const SystemProxy();
-
-  Future<List<String>> get _keychainArguments async {
-    final passphrase = await _secureStore.load();
-    if (passphrase == null || passphrase.isEmpty) return const [];
-    return ['--keychain-passphrase', passphrase];
-  }
 
   Future<CommandResult> run(
     List<String> arguments, {
     Duration? timeout,
+    String? home,
+    String? passphrase,
     void Function(ProcessHandle process)? onStart,
   }) async {
-    final prefix = await _keychainArguments;
     final environment = await _systemProxy.environment();
+    if (home != null && home.isNotEmpty) {
+      // macOS/Linux 用 HOME，Windows 上部分库用 USERPROFILE，两者都指向账号目录。
+      environment['HOME'] = home;
+      environment['USERPROFILE'] = home;
+    }
+    final args = <String>[
+      if (passphrase != null && passphrase.isNotEmpty) ...['--keychain-passphrase', passphrase],
+      ...arguments,
+    ];
     return _runner.run(
       executable: executable,
-      arguments: [...prefix, ...arguments],
+      arguments: args,
       environment: environment,
       timeout: timeout,
       onStart: onStart == null ? null : (process) => onStart(ProcessHandle(process)),
     );
   }
 
-  T? decodeMap<T>(
-    CommandResult result,
-    T Function(Map<String, dynamic> json) factory,
-  ) {
-    if (result.exitCode != 0) return null;
-    try {
-      final decoded = jsonDecode(result.stdout);
-      if (decoded is Map<String, dynamic>) return factory(decoded);
-    } catch (_) {
-      return null;
-    }
-    return null;
-  }
-
-  String errorMessage(CommandResult? result) {
-    if (result == null) return '未知错误';
-    try {
-      final decoded = jsonDecode(result.stdout);
-      if (decoded is Map<String, dynamic>) {
-        final error = IpatoolErrorResponse.fromJson(decoded).error;
-        if (error != null && error.isNotEmpty) return error;
-      }
-    } catch (_) {
-      // stdout 不是 JSON 时继续看下方的 stderr/stdout。
-    }
-    final stderr = result.stderr.trim();
-    if (stderr.isNotEmpty) return stderr;
-    final stdout = result.stdout.trim();
-    if (stdout.isNotEmpty) return stdout;
-    return '退出码 ${result.exitCode}';
-  }
-
-  Future<CommandResult> authInfo() {
+  Future<CommandResult> authInfo({String? home, String? passphrase}) {
     return run(
       ['auth', 'info', '--format', 'json'],
       timeout: const Duration(seconds: 30),
+      home: home,
+      passphrase: passphrase,
     );
   }
 
@@ -100,6 +70,7 @@ class IpatoolClient {
     required String password,
     required String code,
     required String passphrase,
+    String? home,
   }) {
     final args = <String>[
       'auth',
@@ -111,36 +82,46 @@ class IpatoolClient {
     ];
     if (code.isNotEmpty) args.addAll(['-a', code]);
     args.addAll(['--non-interactive', '--format', 'json']);
-    if (passphrase.isNotEmpty) {
-      args.addAll(['--keychain-passphrase', passphrase]);
-    }
-    return run(args, timeout: const Duration(seconds: 120));
+    return run(
+      args,
+      timeout: const Duration(seconds: 120),
+      home: home,
+      passphrase: passphrase,
+    );
   }
 
-  Future<CommandResult> logout() {
+  Future<CommandResult> logout({String? home, String? passphrase}) {
     return run(
       ['auth', 'revoke', '--non-interactive'],
       timeout: const Duration(seconds: 60),
+      home: home,
+      passphrase: passphrase,
     );
   }
 
-  Future<CommandResult> search(String term, {int limit = 20}) {
+  Future<CommandResult> search(String term, {int limit = 20, String? home, String? passphrase}) {
     return run(
       ['search', term, '-l', '$limit', '--format', 'json', '--non-interactive'],
       timeout: const Duration(seconds: 90),
+      home: home,
+      passphrase: passphrase,
     );
   }
 
-  Future<CommandResult> listVersions(int appId) {
+  Future<CommandResult> listVersions(int appId, {String? home, String? passphrase}) {
     return run(
       ['list-versions', '-i', '$appId', '--purchase', '--format', 'json'],
       timeout: const Duration(seconds: 90),
+      home: home,
+      passphrase: passphrase,
     );
   }
 
   Future<CommandResult> versionMetadata({
     required int appId,
     required String externalVersionId,
+    String? home,
+    String? passphrase,
   }) {
     return run(
       [
@@ -153,6 +134,8 @@ class IpatoolClient {
         'json',
       ],
       timeout: const Duration(seconds: 45),
+      home: home,
+      passphrase: passphrase,
     );
   }
 
@@ -160,6 +143,8 @@ class IpatoolClient {
     required int appId,
     VersionOption? version,
     required String outputPath,
+    String? home,
+    String? passphrase,
     void Function(ProcessHandle process)? onStart,
   }) {
     final args = <String>['download', '-i', '$appId', '-o', outputPath];
@@ -171,8 +156,37 @@ class IpatoolClient {
     return run(
       args,
       timeout: const Duration(minutes: 30),
+      home: home,
+      passphrase: passphrase,
       onStart: onStart,
     );
+  }
+
+  T? decodeMap<T>(
+    CommandResult result,
+    T Function(Map<String, dynamic> json) factory,
+  ) {
+    if (result.exitCode != 0) return null;
+    try {
+      final decoded = jsonDecode(result.stdout) as Map<String, dynamic>;
+      return factory(decoded);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  String errorMessage(CommandResult? result) {
+    if (result == null) return '未知错误';
+    try {
+      final decoded = jsonDecode(result.stdout) as Map<String, dynamic>;
+      final detail = decoded['error'] as String?;
+      if (detail != null && detail.isNotEmpty) return detail;
+    } catch (_) {}
+    final stderr = result.stderr.trim();
+    if (stderr.isNotEmpty) return stderr;
+    final stdout = result.stdout.trim();
+    if (stdout.isNotEmpty) return stdout;
+    return '退出码 ${result.exitCode}';
   }
 }
 

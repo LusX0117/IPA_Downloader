@@ -9,11 +9,13 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/account_info.dart';
+import '../models/account_profile.dart';
 import '../models/app_settings.dart';
 import '../models/download_task.dart';
 import '../models/ipa_file.dart';
 import '../models/store_app.dart';
 import '../models/version_option.dart';
+import '../services/account_store.dart';
 import '../services/app_catalog.dart';
 import '../services/formatting.dart';
 import '../services/ipa_reader.dart';
@@ -54,14 +56,21 @@ class AppState extends ChangeNotifier {
   }
 
   AccountInfo? account;
+  /// 所有已保存的账号档案（多账号）。
+  List<AccountProfile> accounts = [];
+  /// 当前激活账号 id（邮箱小写）。
+  String? activeAccountId;
   bool isCheckingAuth = true;
   bool showLogin = false;
+  bool showAccountManager = false;
   bool twoFactorRequired = false;
 
   String? _pendingEmail;
   String? _pendingPassword;
   String? _pendingPassphrase;
   bool _pendingRemember = false;
+  String? _pendingHome;
+  String? _pendingHomeFolder;
 
   String searchText = '';
   List<StoreApp> results = [];
@@ -100,6 +109,45 @@ class AppState extends ChangeNotifier {
     return null;
   }
 
+  // MARK: - 多账号
+
+  AccountProfile? get activeProfile {
+    if (activeAccountId == null) return null;
+    for (final profile in accounts) {
+      if (profile.id == activeAccountId) return profile;
+    }
+    return null;
+  }
+
+  AccountProfile? _profileById(String id) {
+    for (final profile in accounts) {
+      if (profile.id == id) return profile;
+    }
+    return null;
+  }
+
+  /// 当前账号独立 HOME 路径；尚未登录时为 null（用真实 HOME）。
+  String? get activeHome => activeProfile?.homeFolder != null
+      ? _homePathFor(activeProfile!.homeFolder)
+      : null;
+  String? _homePathFor(String folder) => _homePathCache[folder];
+  final Map<String, String> _homePathCache = {};
+
+  Future<String?> get activePassphrase async {
+    final profile = activeProfile;
+    if (profile == null) return null;
+    return AccountStore.loadPassphrase(profile.id);
+  }
+
+  List<String> get availableRegions {
+    final set = <String>{};
+    for (final profile in accounts) {
+      if (profile.storefront != null) set.add(profile.storefront!);
+    }
+    final list = set.toList()..sort();
+    return list;
+  }
+
   String get engineDescription {
     if (enginePath == null) return '未找到 ${IpatoolLocator.executableName}';
     return 'ipatool-cpp 1.3.7 · ${Platform.isWindows ? 'Windows x64' : 'Apple Silicon'}';
@@ -124,6 +172,16 @@ class AppState extends ChangeNotifier {
         errorMessage = missingEngineMessage;
       }
 
+      // 加载多账号档案并预计算各账号 HOME 路径。
+      accounts = await AccountStore.load();
+      for (final profile in accounts) {
+        _homePathCache[profile.homeFolder] =
+            (await AccountStore.homeFor(profile)).path;
+      }
+      activeAccountId ??= await AccountStore.loadActiveID();
+      activeAccountId ??= accounts.isEmpty ? null : accounts.first.id;
+
+      await _migrateLegacyAccountIfNeeded();
       await checkAuth();
       refreshLocalFiles(notify: false);
     } catch (error) {
@@ -189,15 +247,69 @@ class AppState extends ChangeNotifier {
       return;
     }
     try {
-      final result = await client.authInfo();
+      final result = await client.authInfo(
+        home: activeHome,
+        passphrase: await activePassphrase,
+      );
       final info = client.decodeMap(result, AccountInfo.fromJson);
       account = info != null && info.success ? info : null;
+      if (account != null) {
+        await _enrichActiveProfile(info!);
+      }
     } catch (error) {
       account = null;
       appendLog('检查登录状态失败：$error');
     }
     isCheckingAuth = false;
     notifyListeners();
+  }
+
+  /// 用真实登录结果补全当前账号档案的邮箱/名称/区服。
+  Future<void> _enrichActiveProfile(AccountInfo info) async {
+    final profile = activeProfile;
+    if (profile == null) return;
+    final updated = AccountProfile(
+      id: profile.id,
+      email: profile.email ?? info.email,
+      name: profile.name ?? info.name,
+      storefront: info.storefront ?? profile.storefront,
+      homeFolder: profile.homeFolder,
+      addedAt: profile.addedAt,
+    );
+    if (updated.email == profile.email &&
+        updated.name == profile.name &&
+        updated.storefront == profile.storefront) {
+      return;
+    }
+    _updateProfile(updated);
+    await AccountStore.save(accounts);
+  }
+
+  /// 兼容旧版本：把真实 HOME 已登录的账号收编为第一个档案。
+  Future<void> _migrateLegacyAccountIfNeeded() async {
+    if (accounts.isNotEmpty || _client == null) return;
+    final result = await _client!.authInfo(home: null, passphrase: null);
+    final info = _client!.decodeMap(result, AccountInfo.fromJson);
+    final email = info?.email;
+    if (info == null || !info.success || email == null || email.isEmpty) return;
+
+    final id = email.toLowerCase();
+    final folder = await AccountStore.availableHomeFolder(id);
+    final profile = AccountProfile(
+      id: id,
+      email: email,
+      name: info.name,
+      storefront: info.storefront,
+      homeFolder: folder,
+      addedAt: DateTime.now(),
+    );
+    await AccountStore.copyLegacyState(profile);
+    _homePathCache[folder] = (await AccountStore.homeFor(profile)).path;
+    accounts = [profile];
+    await AccountStore.save(accounts);
+    activeAccountId = id;
+    await AccountStore.saveActiveID(id);
+    appendLog('已导入此前登录的账号：$email');
   }
 
   /// 第一轮登录不传验证码；ipatool 报告需要双重认证时再弹窗询问。
@@ -217,6 +329,12 @@ class AppState extends ChangeNotifier {
     _pendingPassword = password;
     _pendingPassphrase = passphrase;
     _pendingRemember = remember;
+    final id = normalizedEmail.toLowerCase();
+    final existing = _profileById(id);
+    final folder = existing?.homeFolder ?? await AccountStore.availableHomeFolder(id);
+    _pendingHomeFolder = folder;
+    _pendingHome = (await AccountStore.homeForFolder(folder)).path;
+    _homePathCache[folder] = _pendingHome!;
     await _performLogin(code: '');
   }
 
@@ -241,6 +359,8 @@ class AppState extends ChangeNotifier {
     _pendingPassword = null;
     _pendingPassphrase = null;
     _pendingRemember = false;
+    _pendingHome = null;
+    _pendingHomeFolder = null;
   }
 
   Future<void> _performLogin({required String code}) async {
@@ -268,16 +388,38 @@ class AppState extends ChangeNotifier {
         password: password,
         code: code,
         passphrase: passphrase,
+        home: _pendingHome,
       );
       if (result.exitCode == 0) {
-        if (_pendingRemember && passphrase.isNotEmpty) {
-          await _secureStore.save(passphrase);
+        // 读取账号区服。
+        String? storefront;
+        final infoResult = await client.authInfo(home: _pendingHome, passphrase: passphrase);
+        final info = client.decodeMap(infoResult, AccountInfo.fromJson);
+        storefront = info?.storefront;
+
+        final id = email.toLowerCase();
+        final existing = _profileById(id);
+        final profile = AccountProfile(
+          id: id,
+          email: email,
+          name: existing?.name,
+          storefront: storefront ?? existing?.storefront,
+          homeFolder: _pendingHomeFolder ?? existing?.homeFolder ?? id,
+          addedAt: existing?.addedAt ?? DateTime.now(),
+        );
+        if (passphrase.isNotEmpty) {
+          await AccountStore.savePassphrase(id, passphrase);
         }
-        appendLog('Apple 账号登录成功：$email');
+        _upsertProfile(profile);
+        await AccountStore.save(accounts);
+        activeAccountId = id;
+        await AccountStore.saveActiveID(id);
+        appendLog('已添加账号：$email（${profile.regionLabel} 区）');
         showLogin = false;
         twoFactorRequired = false;
         _clearPendingCredentials();
         await checkAuth();
+        refreshLocalFiles(notify: false);
       } else if (code.isEmpty && IpatoolClient.needsTwoFactor(result)) {
         twoFactorRequired = true;
         showLogin = false;
@@ -295,6 +437,39 @@ class AppState extends ChangeNotifier {
     setBusy(false);
   }
 
+  // MARK: - 账号切换 / 删除
+
+  Future<void> switchAccount(String id) async {
+    if (id == activeAccountId || !accounts.any((p) => p.id == id)) return;
+    activeAccountId = id;
+    errorMessage = null;
+    await AccountStore.saveActiveID(id);
+    final name = accounts.firstWhere((p) => p.id == id).displayName;
+    appendLog('已切换到账号：$name');
+    await checkAuth();
+    refreshLocalFiles(notify: false);
+    notifyListeners();
+  }
+
+  Future<void> deleteAccount(String id) async {
+    final index = accounts.indexWhere((p) => p.id == id);
+    if (index < 0) return;
+    final profile = accounts[index];
+    accounts.removeAt(index);
+    await AccountStore.save(accounts);
+    await AccountStore.deletePassphrase(id);
+    await AccountStore.removeHome(profile);
+    _homePathCache.remove(profile.homeFolder);
+    appendLog('已删除账号：${profile.displayName}');
+    if (activeAccountId == id) {
+      activeAccountId = accounts.isEmpty ? null : accounts.first.id;
+      await AccountStore.saveActiveID(activeAccountId);
+      await checkAuth();
+      refreshLocalFiles(notify: false);
+    }
+    notifyListeners();
+  }
+
   Future<void> logout() async {
     final client = _client;
     if (client == null) {
@@ -303,10 +478,12 @@ class AppState extends ChangeNotifier {
       return;
     }
     try {
-      final result = await client.logout();
+      final result = await client.logout(
+        home: activeHome,
+        passphrase: await activePassphrase,
+      );
       if (result.exitCode == 0) {
-        await _secureStore.delete();
-        appendLog('已退出 Apple 账号。');
+        appendLog('已退出当前账号凭据。');
         await checkAuth();
       } else {
         errorMessage = '退出失败：${client.errorMessage(result)}';
@@ -316,6 +493,17 @@ class AppState extends ChangeNotifier {
       errorMessage = '退出失败：$error';
       notifyListeners();
     }
+  }
+
+  void _updateProfile(AccountProfile profile) {
+    final index = accounts.indexWhere((p) => p.id == profile.id);
+    if (index >= 0) accounts[index] = profile;
+  }
+
+  void _upsertProfile(AccountProfile profile) {
+    accounts.removeWhere((p) => p.id == profile.id);
+    accounts.add(profile);
+    accounts.sort((a, b) => a.addedAt.compareTo(b.addedAt));
   }
 
   // MARK: - 搜索与版本
@@ -357,7 +545,11 @@ class AppState extends ChangeNotifier {
         }
         appendLog('识别到 ${found.length} 个 App ID，跳过搜索。');
       } else {
-        final result = await client.search(term);
+        final result = await client.search(
+          term,
+          home: activeHome,
+          passphrase: await activePassphrase,
+        );
         final response = client.decodeMap(result, SearchResponse.fromJson);
         if (response != null) {
           found.addAll(response.apps);
@@ -408,7 +600,11 @@ class AppState extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final result = await client.listVersions(app.appId);
+      final result = await client.listVersions(
+        app.appId,
+        home: activeHome,
+        passphrase: await activePassphrase,
+      );
       final list = client.decodeMap(result, VersionListResponse.fromJson);
       if (list == null) {
         errorMessage = '获取版本列表失败：${client.errorMessage(result)}';
@@ -420,6 +616,8 @@ class AppState extends ChangeNotifier {
           appId: app.appId,
           identifiers: ids,
           client: client,
+          home: activeHome,
+          passphrase: await activePassphrase,
         );
         versions.sort((a, b) => b.releaseDate.compareTo(a.releaseDate));
         appendLog('已加载 ${versions.length} 个版本（${app.name}）。');
@@ -436,6 +634,8 @@ class AppState extends ChangeNotifier {
     required int appId,
     required List<String> identifiers,
     required IpatoolClient client,
+    String? home,
+    String? passphrase,
   }) async {
     final collected = <VersionOption>[];
     for (var i = 0;
@@ -447,6 +647,8 @@ class AppState extends ChangeNotifier {
           final result = await client.versionMetadata(
             appId: appId,
             externalVersionId: identifier,
+            home: home,
+            passphrase: passphrase,
           );
           final version = client.decodeMap(result, VersionOption.fromJson);
           if (version != null && version.externalVersionId.isNotEmpty) {
@@ -589,6 +791,8 @@ class AppState extends ChangeNotifier {
         appId: task.app.appId,
         version: task.version,
         outputPath: temporaryPath,
+        home: activeHome,
+        passphrase: await activePassphrase,
         onStart: (process) => _activeProcess = process,
       );
 

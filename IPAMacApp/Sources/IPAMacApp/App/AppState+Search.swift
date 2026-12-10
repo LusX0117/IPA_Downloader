@@ -26,7 +26,7 @@ extension AppState {
             }
             appendLog("识别到 \(found.count) 个 App ID，跳过搜索。")
         } else {
-            let result = try? await client.search(term)
+            let result = try? await client.search(term, home: activeHome, passphrase: activePassphrase)
             if let response = result.flatMap({ client.decode(SearchResponse.self, from: $0) }) {
                 found = response.apps
                 appendLog("搜索「\(term)」，找到 \(found.count) 个结果。")
@@ -54,22 +54,30 @@ extension AppState {
         versions = []
         defer { isLoadingVersions = false }
 
-        let result = try? await client.listVersions(appID: app.appID)
+        let result = try? await client.listVersions(appID: app.appID, home: activeHome, passphrase: activePassphrase)
         guard let list = result.flatMap({ client.decode(VersionListResponse.self, from: $0) }) else {
             errorMessage = "获取版本列表失败：\(client.errorMessage(from: result))"
             return
         }
 
         let identifiers = Array(list.externalVersionIdentifiers.prefix(Self.maxVersionCount))
-        versions = await Self.loadVersionMetadata(identifiers: identifiers, appID: app.appID, client: client)
-            .sorted { $0.releaseDate > $1.releaseDate }
+        versions = await Self.loadVersionMetadata(
+            identifiers: identifiers,
+            appID: app.appID,
+            client: client,
+            home: activeHome,
+            passphrase: activePassphrase
+        )
+        .sorted { $0.releaseDate > $1.releaseDate }
         appendLog("已加载 \(versions.count) 个版本（\(app.name)）。")
     }
 
     /// 并发读取版本元数据，限制并发数避免触发 Apple 侧限流。
     private static func loadVersionMetadata(identifiers: [String],
                                            appID: Int,
-                                           client: IpatoolClient) async -> [VersionOption] {
+                                           client: IpatoolClient,
+                                           home: URL?,
+                                           passphrase: String?) async -> [VersionOption] {
         await withTaskGroup(of: VersionOption.self) { group in
             var iterator = identifiers.makeIterator()
             var inFlight = 0
@@ -77,7 +85,7 @@ extension AppState {
             func enqueueNext() {
                 guard let identifier = iterator.next() else { return }
                 group.addTask {
-                    let result = try? await client.versionMetadata(appID: appID, externalVersionID: identifier)
+                    let result = try? await client.versionMetadata(appID: appID, externalVersionID: identifier, home: home, passphrase: passphrase)
                     let decoded = result.flatMap { client.decode(VersionOption.self, from: $0) }
                     return decoded.flatMap { $0.externalVersionID.isEmpty ? nil : $0 }
                         ?? VersionOption.placeholder(externalVersionID: identifier)

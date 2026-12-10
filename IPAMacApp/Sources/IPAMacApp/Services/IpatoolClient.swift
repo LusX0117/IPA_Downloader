@@ -1,6 +1,10 @@
 import Foundation
 
 /// ipatool 命令行封装：统一参数拼装、执行环境、JSON 解码与错误信息提取。
+///
+/// 多账号支持：每个命令可传入 `home`（账号独立 HOME 目录）与 `passphrase`
+/// （该账号的钥匙串口令）。ipatool 通过 HOME 定位 `~/.ipatool` 状态目录，
+/// 因此不同 HOME 即不同账号，互不干扰。
 struct IpatoolClient {
     let executable: URL
 
@@ -11,17 +15,24 @@ struct IpatoolClient {
         self.runner = runner
     }
 
-    /// 读取钥匙串口令；ipatool 用它加解密本地账号文件。
-    private var keychainArguments: [String] {
-        guard let passphrase = KeychainStore.load(), !passphrase.isEmpty else { return [] }
+    /// 拼装 passphrase 参数。
+    private func passphraseArguments(_ passphrase: String?) -> [String] {
+        guard let passphrase, !passphrase.isEmpty else { return [] }
         return ["--keychain-passphrase", passphrase]
     }
 
-    func run(_ arguments: [String], timeout: TimeInterval? = nil) async throws -> CommandResult {
-        try await runner.run(
-            keychainArguments + arguments,
+    func run(
+        _ arguments: [String],
+        timeout: TimeInterval? = nil,
+        home: URL? = nil,
+        passphrase: String? = nil
+    ) async throws -> CommandResult {
+        var environment = SystemProxy.environment()
+        if let home { environment["HOME"] = home.path }
+        return try await runner.run(
+            passphraseArguments(passphrase) + arguments,
             executable: executable,
-            environment: SystemProxy.environment(),
+            environment: environment,
             timeout: timeout
         )
     }
@@ -48,8 +59,8 @@ struct IpatoolClient {
 
     // MARK: - 命令
 
-    func authInfo() async throws -> CommandResult {
-        try await run(["auth", "info", "--format", "json"], timeout: 30)
+    func authInfo(home: URL? = nil, passphrase: String? = nil) async throws -> CommandResult {
+        try await run(["auth", "info", "--format", "json"], timeout: 30, home: home, passphrase: passphrase)
     }
 
     /// 首轮登录失败时判断是否只是缺少双重认证验证码。
@@ -63,42 +74,55 @@ struct IpatoolClient {
             text.contains("验证码")
     }
 
-    func login(email: String, password: String, code: String, passphrase: String) async throws -> CommandResult {
+    func login(
+        email: String,
+        password: String,
+        code: String,
+        passphrase: String,
+        home: URL? = nil
+    ) async throws -> CommandResult {
         var args = ["auth", "login", "-e", email, "-p", password]
         if !code.isEmpty { args += ["-a", code] }
         args += ["--non-interactive", "--format", "json"]
-        if !passphrase.isEmpty { args += ["--keychain-passphrase", passphrase] }
-        return try await run(args, timeout: 120)
+        return try await run(args, timeout: 120, home: home, passphrase: passphrase)
     }
 
-    func logout() async throws -> CommandResult {
-        try await run(["auth", "revoke", "--non-interactive"], timeout: 60)
+    func logout(home: URL? = nil, passphrase: String? = nil) async throws -> CommandResult {
+        try await run(["auth", "revoke", "--non-interactive"], timeout: 60, home: home, passphrase: passphrase)
     }
 
-    func search(_ term: String, limit: Int = 20) async throws -> CommandResult {
-        try await run(["search", term, "-l", "\(limit)", "--format", "json", "--non-interactive"], timeout: 90)
+    func search(_ term: String, limit: Int = 20, home: URL? = nil, passphrase: String? = nil) async throws -> CommandResult {
+        try await run(["search", term, "-l", "\(limit)", "--format", "json", "--non-interactive"],
+                      timeout: 90, home: home, passphrase: passphrase)
     }
 
-    func listVersions(appID: Int) async throws -> CommandResult {
-        try await run(["list-versions", "-i", "\(appID)", "--purchase", "--format", "json"], timeout: 90)
+    func listVersions(appID: Int, home: URL? = nil, passphrase: String? = nil) async throws -> CommandResult {
+        try await run(["list-versions", "-i", "\(appID)", "--purchase", "--format", "json"],
+                      timeout: 90, home: home, passphrase: passphrase)
     }
 
-    func versionMetadata(appID: Int, externalVersionID: String) async throws -> CommandResult {
+    func versionMetadata(appID: Int, externalVersionID: String, home: URL? = nil, passphrase: String? = nil) async throws -> CommandResult {
         try await run([
             "get-version-metadata",
             "-i", "\(appID)",
             "--external-version-id", externalVersionID,
             "--format", "json"
-        ], timeout: 45)
+        ], timeout: 45, home: home, passphrase: passphrase)
     }
 
-    func download(appID: Int, version: VersionOption?, output: URL) async throws -> CommandResult {
+    func download(
+        appID: Int,
+        version: VersionOption?,
+        output: URL,
+        home: URL? = nil,
+        passphrase: String? = nil
+    ) async throws -> CommandResult {
         var args = ["download", "-i", "\(appID)", "-o", output.path]
         if let version {
             args += ["--external-version-id", version.externalVersionID]
         } else {
             args += ["--purchase"]
         }
-        return try await run(args, timeout: 1800)
+        return try await run(args, timeout: 1800, home: home, passphrase: passphrase)
     }
 }

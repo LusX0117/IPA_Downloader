@@ -124,7 +124,13 @@ extension AppState {
 
         appendLog("开始下载：\(app.name)（ID \(app.appID)）")
         updateTask(id: id) { $0.message = "正在连接 App Store…" }
-        let result = try? await client.download(appID: app.appID, version: version, output: temporaryURL)
+        let result = try? await client.download(
+            appID: app.appID,
+            version: version,
+            output: temporaryURL,
+            home: activeHome,
+            passphrase: activePassphrase
+        )
 
         if Task.isCancelled || cancelledTaskIDs.contains(id) {
             cancelledTaskIDs.remove(id)
