@@ -90,8 +90,26 @@ class AccountStore {
       } catch (_) {}
     }
     try {
-      await legacy.copyRecursively(target);
+      await _copyDirectory(legacy, target);
     } catch (_) {}
+  }
+
+  /// 递归复制目录内容（Dart 标准库没有 Directory.copyRecursively）。
+  static Future<void> _copyDirectory(Directory source, Directory target) async {
+    if (!await target.exists()) await target.create(recursive: true);
+    for (final entity in source.listSync(recursive: true, followLinks: false)) {
+      // relative 自带前导分隔符（与 source.path 使用同一平台分隔符），直接拼接。
+      final relative = entity.path.substring(source.path.length);
+      final destPath = '${target.path}$relative';
+      if (entity is Directory) {
+        final dest = Directory(destPath);
+        if (!await dest.exists()) await dest.create(recursive: true);
+      } else if (entity is File) {
+        final parent = File(destPath).parent;
+        if (!await parent.exists()) await parent.create(recursive: true);
+        await entity.copy(destPath);
+      }
+    }
   }
 
   static Future<void> savePassphrase(String id, String value) async {
